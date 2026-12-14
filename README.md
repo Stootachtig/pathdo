@@ -66,6 +66,10 @@ The package is currently **public**, so `docker compose pull` works without logg
 
 If you make it private (GitHub › your profile › Packages › pathdo › Package settings › Change visibility), the server needs read access: create a GitHub personal access token (classic) with only the `read:packages` scope (GitHub › Settings › Developer settings › Personal access tokens), then on the server run `echo <token> | docker login ghcr.io -u <github-username> --password-stdin`.
 
+## For developers
+
+See **[docs/DEVELOPING.md](docs/DEVELOPING.md)**: architecture, local setup, configuration, REST API, data model, rules library build, CI/CD, tests and operations.
+
 ## How it's built
 
 | Path | What |
@@ -76,6 +80,8 @@ If you make it private (GitHub › your profile › Packages › pathdo › Pack
 | `server/server.js` | Serves the app; accounts, sessions and character storage in Postgres. |
 | `server/admin.js` | Admin command line. |
 | `scripts/` | Builds the rules library. |
+| `tests/` | End-to-end browser tests (Playwright). |
+| `docker-compose.dev.yml` | Local development: build from source. |
 | `.github/workflows/docker.yml` | Builds and publishes the image on every push to `main` and on tags `v*`. |
 | `.github/workflows/library.yml` | Monthly (or manual) refresh of the rules library; commits changes and starts a new image build. |
 

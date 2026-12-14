@@ -1,0 +1,294 @@
+# Path-Doer: developer guide
+
+This is the guide for developers who want to run, change, deploy or extend Path-Doer. For a short "just run it" version, see the [README](../README.md).
+
+## 1. What it is
+
+Path-Doer is a Pathfinder Second Edition (Remaster) companion app for players: character sheet, combat tracker (HP, shield, actions, conditions, buffs) and a searchable rules library. It is a single-page web app that works on phone, tablet and desktop and can be installed as a PWA.
+
+The same front-end runs in two places:
+
+| | Claude artifact | Self-hosted (this repo, Docker) |
+|---|---|---|
+| Hosting | claude.ai (Anthropic) | your server, `ghcr.io/stootachtig/pathdo` |
+| Accounts | the viewer's Claude account | username and password, stored in Postgres |
+| Character storage | Claude's artifact database (`window.claude.use('db')`), or `localStorage` | Postgres via the REST API below |
+| Offline / install | no | service worker and web manifest |
+
+The front-end detects which mode it is in: the server injects `window.PD_SERVER = true` into `index.html`. Without it, the page looks for `window.claude` and otherwise falls back to `localStorage`.
+
+## 2. Repository layout
+
+```
+public/
+  index.html            the whole front-end: HTML, CSS and JS in one file (~1,000 lines, no build step)
+  lib/*.json            rules library (generated, ~10 MB, ~2.5 MB gzipped)
+  sw.js                 service worker (offline cache; __BUILD__ is replaced per build)
+  manifest.webmanifest  PWA manifest
+  icons/                app icons
+server/
+  server.js             Node HTTP server: static files, auth, character API (only dependency: pg)
+  admin.js              admin CLI (list users, reset password, delete user)
+scripts/
+  buildlib.py           builds public/lib/*.json from the Foundry VTT PF2e dataset
+  rules_cards.py        writes public/lib/rules.json (hand-written quick rules cards)
+tests/                  end-to-end browser tests (Playwright, Python)
+.github/workflows/
+  docker.yml            build and push the multi-arch image to GHCR
+  library.yml           monthly / manual rules-library refresh
+Dockerfile
+docker-compose.yml      production: app + Postgres 17 + volume
+docker-compose.dev.yml  local: build from source, plain http, Postgres on 127.0.0.1:5432
+```
+
+## 3. Running it locally
+
+### With Docker (recommended)
+
+```bash
+git clone https://github.com/Stootachtig/pathdo && cd pathdo
+cp .env.example .env          # set POSTGRES_PASSWORD; INVITE_CODE optional
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+# open http://localhost:8080
+```
+
+After changing code, run the same command again; `--build` rebuilds the app image. The database volume (`pathdoer-db`) persists between runs. To start completely fresh, run `docker compose down -v`.
+
+### Without Docker
+
+Requirements: Node 22+, a Postgres 13+ database.
+
+```bash
+npm ci
+export PGHOST=localhost PGUSER=pathdoer PGPASSWORD=... PGDATABASE=pathdoer   # or DATABASE_URL=postgres://...
+COOKIE_SECURE=false npm start   # http://localhost:8080
+```
+
+The schema is created and migrated automatically on start (`migrate()` in `server.js`, idempotent `create ... if not exists`).
+
+### Front-end only
+
+`public/index.html` also runs from any static file server, without the Node server. It then stores characters in `localStorage`:
+
+```bash
+cd public && python3 -m http.server 8765    # http://localhost:8765
+```
+
+`fetch()` of the library needs http(s), so opening the file directly with `file://` won't load the rules library.
+
+## 4. Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `8080` | Port inside the container. |
+| `DATABASE_URL` | – | Postgres connection string. Otherwise the standard `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE` are used (that's what compose sets). |
+| `INVITE_CODE` | empty | When set, sign-up requires this code. |
+| `ALLOW_SIGNUP` | `true` | `false` disables new accounts. |
+| `COOKIE_SECURE` | `false` (compose: `true`) | Adds `Secure` to the session cookie. Must be `true` behind https. |
+| `SESSION_DAYS` | `180` | Session lifetime. |
+| `BUILD_ID` | `dev` | Set at image build time (git SHA). Shown in `/healthz` and used to version the service worker cache. |
+
+Compose-only variables (`.env`): `POSTGRES_PASSWORD`, `PATHDOER_PORT` (host port), `PATHDOER_TAG` (image tag).
+
+## 5. Server
+
+`server/server.js` uses plain `node:http` with no framework. Responsibilities:
+
+- **Static files** from `public/`, held in memory, gzip-compressed, with an ETag. `lib/` and `icons/` are cached for 1 day, everything else is `no-cache`. Unknown paths without an extension return `index.html`.
+- **Security headers:** CSP (allows Google Fonts, plus inline script and style because the front-end is one file), `nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`.
+- **Auth:**
+  - passwords are hashed with scrypt (`node:crypto`)
+  - sessions are random 32-byte tokens in the `sessions` table, sent as an `HttpOnly`, `SameSite=Lax` cookie `pd_session`
+  - sign-in and sign-up are rate limited in memory: 20 attempts per IP per 10 minutes
+  - every non-GET request must send the header `X-PD: 1` (cheap CSRF protection)
+- **Health:** `GET /healthz` checks the database and returns `{ok, build}`. The Dockerfile `HEALTHCHECK` uses it.
+
+### Database schema
+
+```sql
+users      (id serial pk, username text unique, pass text, created_at timestamptz)
+sessions   (token text pk, user_id → users on delete cascade, expires_at timestamptz)
+characters (user_id → users on delete cascade, id text, data jsonb, deleted bool,
+            rev bigint default nextval('character_rev'), updated_at timestamptz,
+            primary key (user_id, id))
+```
+
+Each character is one JSON document (`data`). Every write sets a new global `rev` from a sequence. Deletes are soft deletes (`deleted = true`, `data = null`), so other devices learn about them.
+
+### REST API
+
+All responses are JSON. Errors look like `{"error": "human readable message"}`.
+
+| Method and path | Auth | Body / query | Returns |
+|---|---|---|---|
+| `GET /api/config` | – | – | `{signup, invite, build}` |
+| `POST /api/register` | – | `{username, password, invite?}` | `{username}` and sets the session cookie |
+| `POST /api/login` | – | `{username, password}` | `{username}` and sets the session cookie |
+| `POST /api/logout` | cookie | – | `{ok}` and clears the cookie |
+| `GET /api/me` | cookie | – | `{username}`, or 401 |
+| `GET /api/chars?since=<rev>` | cookie | – | `{rev, chars: [{id, deleted, data}]}`: everything changed after `rev` (use `0` for all) |
+| `PUT /api/chars/:id` | cookie | the character JSON (max 1 MB) | `{ok}` (upsert) |
+| `DELETE /api/chars/:id` | cookie | – | `{ok}` (soft delete) |
+| `POST /api/account` | cookie | `{old, password}` | `{ok}` (change password) |
+
+Rules: usernames are 3–32 characters from `[A-Za-z0-9_.-]`, passwords are at least 8 characters, character ids match `^[A-Za-z0-9_-]{1,64}$`.
+
+**Sync model:** the client polls `GET /api/chars?since=<last rev>` every 15 s, and right away when the tab becomes visible or the device comes back online. Writes are debounced (500 ms), and there is one request in flight per character. A conflict is resolved as last writer wins per character document. That is fine for one player on a few devices, but it is not built for several people editing the same character at the same time.
+
+### Admin CLI
+
+```bash
+docker compose exec app node server/admin.js list
+docker compose exec app node server/admin.js reset-password <username> <new-password>   # also ends their sessions
+docker compose exec app node server/admin.js delete-user <username>                     # also deletes their characters
+```
+
+## 6. Front-end
+
+`public/index.html` is plain JavaScript with no framework and no build step. The code is in one `<script>` block, roughly in this order:
+
+| Section | What it holds |
+|---|---|
+| Rules data | `SKILLS`, `CONDS` (conditions with their numeric effects `fx`), `IMPLIES` (e.g. dying implies unconscious), `PRESETS` (bard compositions, Heroism, Bless), armor and shield tables |
+| Library | `loadLib()` fetches `lib/*.json` in parallel; `libSearch()` scores matches (exact > prefix > word prefix > substring > traits > one typo); `md()` renders the description mini-markup safely |
+| Character model | `blank()` is the schema with defaults; `fix()` fills in missing fields and migrates older data (run on every loaded character) |
+| Rules engine | `mods()` applies bonus and penalty stacking (status, circumstance and item; the highest of each type counts, bonuses and penalties are counted separately); `stats()` derives AC, saves, Perception, skills, strikes with multiple attack penalty, max HP, speed, Bulk and actions per turn |
+| Import / export | `fromPB()` reads Pathbuilder 2e JSON exports; `importPD()` and `exportText()` handle the `{"format":"path-doer"}` export |
+| Storage | `connect()` chooses Claude db, own server (`connectServer()` / `serverCol()`) or `localStorage`; `save()` debounces, `flush()` writes, `onSnap()` merges incoming changes (skipping characters with an edit still on its way) |
+| Views | `vList`, `vChar`, `vPlay`, `vSheet`, `vRules`, `vEdit`, `vImport`, `vLogin`, `vOverlay`, `vLibCard`: functions that return HTML strings; `render()` replaces `#app` and `#sheet` (overlays) |
+| Actions | `const A = {…}`: one handler per `data-a="…"` attribute, called by a single delegated click listener; after each action the page re-renders |
+
+Conventions:
+
+- **Escaping:** every user or library value goes through `esc()` before it joins HTML. Library descriptions use a tiny markup (`**bold**`, `• ` list items, `---`) that `md()` escapes first and then formats. No raw HTML from data is ever inserted.
+- **Focus safety:** `render()` holds a re-render while a text field has focus (except forced renders after a click), so typing is never interrupted by incoming sync data.
+- **Per-device preferences** (library filters) go in `localStorage`. Everything about a character, including folds and favourites, lives in the character document, so it syncs.
+- **State** lives in the global object `S` (view, current tab, overlay and so on).
+
+### Character document (abridged)
+
+```js
+{
+  v: 1, id, name, ancestry, heritage, background, cls, level, keyAttr,
+  attrs: {str, dex, con, int, wis, cha},          // modifiers
+  hpAnc, hpCls, hpBonus, hpPerLvl, speed, hp, temp,
+  prof: {perception, fortitude, reflex, will, classDC, unarmored, light, medium, heavy,
+         unarmed, simple, martial, advanced, skills: {athletics: 2, …}},   // 0=U … 4=L
+  lores: [{name, rank}],
+  armor: {name, cat, ac, dexCap, pot, res, check, spd, str},
+  shield: {on, name, ac, hard, max, bt, hp},
+  weapons: [{name, cat, attr, die, striking, pot, dtype, dmgAttr, agile, traits, extra, dmgBonus, rank?}],
+  spell: {on, trad, attr, rank, slots: {1: {max, used}}, list: [{name, rank, lib?}]},
+  focus: {max, cur}, hero,
+  conds: [{k, v}], effects: [{id, key, name, mods: [{type, amt, tg}], until, left}],
+  combat: {round, used: [bool], reaction, raised},
+  feats: [{name, type, level, text, lib?}],
+  items: [{id, name, qty, bulk, sec, store, note, fav, pin, lib?}],
+  sections: [{id, name}], stores: [{id, name, ignore, cap, self}],
+  money: {pp, gp, sp, cp}, notes, languages,
+  favs: [...], ui: {fold, gearOpen, favLib, recent}, updated
+}
+```
+
+When you add a field, give it a default in `blank()`. `fix()` then fills it in for existing characters, and characters saved earlier keep loading.
+
+## 7. Rules library
+
+`public/lib/` is generated from the [Pathfinder 2e for Foundry VTT](https://github.com/foundryvtt/pf2e) dataset. Only entries with `publication.remaster === true` are included, and those are ORC-licensed.
+
+| File | Contents |
+|---|---|
+| `rules.json` | Hand-written quick rules cards (`scripts/rules_cards.py`). |
+| `conditions.json`, `actions.json`, `spells.json`, `feats.json`, `items.json`, `options.json` | Generated. `options.json` holds ancestries, heritages, backgrounds, classes and class features. |
+| `about.json` | Source book titles (for the ORC attribution) and the dataset date. |
+
+Entry format (short keys to keep the files small):
+
+```
+i id · n name · k kind · l level/rank · r rarity (absent = common) · tr traits[] · a actions ('1','2','3','r','f','1-3')
+c category · s source book · d description (mini-markup) · m [[label, value], …] details
+b Bulk (items) · tt traditions (spells) · fx {mods: [{type, tg, v: [[minRank, value], …]}], dur} (buff spells with numeric effects)
+```
+
+The builder also turns Foundry's inline syntax into plain text: `@UUID`, `@Check`, `@Damage` (including level-scaling formulas), `@Template`, `[[/r …]]` and action glyphs.
+
+Rebuild by hand:
+
+```bash
+git clone --depth 1 --filter=blob:none --sparse https://github.com/foundryvtt/pf2e.git pf2
+git -C pf2 sparse-checkout set packs/pf2e/{spells,conditions,feats,equipment,actions,ancestries,heritages,backgrounds,class-features,spell-effects,classes}
+python3 scripts/buildlib.py pf2/packs/pf2e public/lib
+python3 scripts/rules_cards.py public/lib
+```
+
+Or run **Actions › Update rules library › Run workflow**. It also runs on the 1st of every month, commits any changes, and starts a new image build.
+
+## 8. CI/CD and releases
+
+`.github/workflows/docker.yml`:
+
+- **Triggers:** pushes to `main`, tags `v*`, pull requests (build only, no push), and manual runs.
+- **Steps:** syntax-checks the server and validates the library JSON, then builds `linux/amd64` and `linux/arm64` with Buildx/QEMU and pushes to `ghcr.io/stootachtig/pathdo` using the workflow's `GITHUB_TOKEN`. There are no extra secrets.
+- **Tags:** `latest` (default branch), `sha-<short>`, `X.Y.Z` from `vX.Y.Z` tags, and `pr-N` (not pushed).
+
+To make a release:
+
+```bash
+git tag v1.0.0 && git push origin v1.0.0
+```
+
+Then pin it on the server with `PATHDOER_TAG=1.0.0` in `.env`.
+
+Deploying an update: `docker compose pull && docker compose up -d`. If the package is ever made private, servers need `docker login ghcr.io` with a token that has only `read:packages`.
+
+## 9. Tests
+
+`tests/` holds end-to-end tests: Python with Playwright and a headless Chromium.
+
+```bash
+pip install playwright && python -m playwright install chromium
+```
+
+| Test | What it covers |
+|---|---|
+| `test_app.py` | Combat numbers for a sample character, conditions, Shield Block, dying and wounded, Pathbuilder import, layouts, persistence (uses a fake Claude db) |
+| `test_effects.py` | Shield buttons, buff effects and bonus stacking, favourites |
+| `test_gear.py` | Gear sections, storage spots and Bulk, pinned gear, migration of old data |
+| `test_library.py` | Library search (including typos), filters, cards, adding to the character, applying effects, Pathbuilder enrichment, the device-only fallback |
+| `test_server.py` | The real container stack: accounts, invite code, sync between two browsers, export and import, user isolation, restart persistence, admin CLI |
+
+Run the front-end tests against a static server:
+
+```bash
+(cd public && python3 -m http.server 8765 &)
+python3 tests/test_app.py      # likewise test_effects.py, test_gear.py, test_library.py
+```
+
+Run the server test against a running stack. It uses the invite code `dragon` and expects the stack on port 8090:
+
+```bash
+# .env: INVITE_CODE=dragon, COOKIE_SECURE=false, PATHDOER_PORT=8090
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+COMPOSE_DIR=. python3 tests/test_server.py
+```
+
+Optional environment variables: `APP_URL`, `SERVER_URL`, `COMPOSE_DIR`, `OUT_DIR` (screenshots), and `CHROME` (path to a Chrome binary; otherwise Playwright's Chromium is used).
+
+## 10. Operations
+
+- **Backups:** `docker compose exec -T db pg_dump -U pathdoer pathdoer > backup.sql`. Restore with `psql` (see README). Players can also export their own characters from the app.
+- **Reverse proxy:** terminate TLS in front of port 8080 and forward `X-Forwarded-For` (used by the rate limiter). The app needs no special paths or websockets.
+- **Scaling:** run one app instance per database. The rate limiter is in memory, while sessions and data are in Postgres, so more instances would work but would each keep their own rate limit.
+- **Logs:** to stdout (sign-ups, start-up, errors): `docker compose logs -f app`.
+
+## 11. Known limitations and ideas
+
+- No e-mail or self-service password reset (use the admin CLI).
+- Sync is polling-based (15 s); live push (SSE or websockets) would make it instant.
+- Last writer wins per character; there's no merge of edits made at the same moment.
+- Pathbuilder exports don't include armor penalties or item Bulk; players check these under Edit after importing.
+- Planned (step 3): a guided level-up, a rest button (restore HP, slots and daily items), and more rules automation.
+
+## 12. Licensing
+
+The rules content is Pathfinder Second Edition Remaster material under the ORC License. The app shows the ORC notice and attribution under **Rules › About the library**, and they are repeated in the README. Path-Doer is not published, endorsed or approved by Paizo. Keep the notice and attribution if you redistribute.

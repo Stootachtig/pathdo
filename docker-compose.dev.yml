@@ -1,0 +1,15 @@
+# Local development: builds the image from this checkout instead of pulling it from GHCR.
+#   cp .env.example .env            (set POSTGRES_PASSWORD; COOKIE_SECURE=false for plain http)
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+services:
+  app:
+    image: pathdo:dev
+    build:
+      context: .
+      args:
+        BUILD_ID: dev
+    environment:
+      COOKIE_SECURE: "false"
+  db:
+    ports:
+      - "127.0.0.1:5432:5432"   # reach the database from your machine (psql, a GUI client)
