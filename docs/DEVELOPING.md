@@ -154,6 +154,7 @@ docker compose exec app node server/admin.js delete-user <username>             
 | Character model | `blank()` is the schema with defaults; `fix()` fills in missing fields and migrates older data (run on every loaded character) |
 | Rules engine | `mods()` applies bonus and penalty stacking (status, circumstance and item; the highest of each type counts, bonuses and penalties are counted separately); `stats()` derives AC, saves, Perception, skills, strikes with multiple attack penalty, max HP, speed, Bulk and actions per turn |
 | Import / export | `fromPB()` reads Pathbuilder 2e JSON exports; `importPD()` and `exportText()` handle the `{"format":"path-doer"}` export; `mergePB()` updates a build from a new Pathbuilder export while keeping live state |
+| Character creator | `vCreate()` steps through a draft character (`draft: true`, choices in `cr`); `buildChar()` is a pure function that turns the choices into a full level 1 character, used for the review and for Create; `crAttrs()` applies boosts and flaws; `libWeapon()` turns a library weapon into a Strike |
 | Level-up | `lvPlan()` reads the class progression from the library (`prog` on class entries); `lvInit()` holds a draft in `character.lvl`; `applyLvl()` is a pure function used for both the review and confirming; `lvlUndo` keeps a snapshot for undo |
 | Storage | `connect()` chooses Claude db, own server (`connectServer()` / `serverCol()`) or `localStorage`; `save()` debounces, `flush()` writes, `onSnap()` merges incoming changes (skipping characters with an edit still on its way) |
 | Views | `vList`, `vChar`, `vPlay`, `vSheet`, `vRules`, `vEdit`, `vImport`, `vLogin`, `vOverlay`, `vLibCard`: functions that return HTML strings; `render()` replaces `#app` and `#sheet` (overlays) |
@@ -210,6 +211,9 @@ i id · n name · k kind · l level/rank · r rarity (absent = common) · tr tra
 c category · s source book · d description (mini-markup) · m [[label, value], …] details
 b Bulk (items) · tt traditions (spells) · fx {mods: [{type, tg, v: [[minRank, value], …]}], dur} (buff spells with numeric effects)
 prog {hp, key, anc, cls, gen, skf, ski, ft: [[level, feature name], …]} (classes: feat and skill increase levels, class features)
+start {att, def, sav, per, sk, add, cast} (classes: level 1 proficiencies, trained skills, extra skill count, spellcasting)
+anc {hp, speed, size, b: [[options], …], f: [flaws], lang, addl} (ancestries) · her (heritages: ancestry name or '*' for versatile)
+bg {b: [[options], …], sk, lore, feat} (backgrounds) · w {die, dice, dt, cat, range} (weapons) · ar {ac, dex, check, spd, str, cat} (armor) · sh [ac, hardness, hp, broken threshold] (shields)
 ```
 
 The builder also turns Foundry's inline syntax into plain text: `@UUID`, `@Check`, `@Damage` (including level-scaling formulas), `@Template`, `[[/r …]]` and action glyphs.
@@ -257,6 +261,7 @@ pip install playwright && python -m playwright install chromium
 | `test_effects.py` | Shield buttons, buff effects and bonus stacking, favourites |
 | `test_gear.py` | Gear sections, storage spots and Bulk, pinned gear, migration of old data |
 | `test_library.py` | Library search (including typos), filters, cards, adding to the character, applying effects, Pathbuilder enrichment, the device-only fallback |
+| `test_creator.py` | Level 1 character creator: ancestry/heritage/background/class pickers, boosts and flaws, skills count, background feat, spells, gear with money, drafts across reloads, review numbers |
 | `test_levelup.py` | Level-up guide: plan per class, HP, feat pickers, proficiency suggestions, skill increase, partial boosts, drafts, to-dos, undo, update from Pathbuilder |
 | `test_server.py` | The real container stack: accounts, invite code, sync between two browsers, export and import, user isolation, restart persistence, admin CLI |
 

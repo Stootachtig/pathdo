@@ -585,13 +585,15 @@ function render(force){
  if(!force&&busyField()){needRender=true;return}
  needRender=false;
  const c=S.chars[S.cur];
- if(['char','lvl','pbUpdate'].includes(S.view)&&!c){S.view='list'}
+ if(['char','lvl','pbUpdate','create'].includes(S.view)&&!c){S.view='list'}
+ if(S.view==='char'&&c&&c.draft)S.view='create';
  let h='';
  if(S.view==='login')h=vLogin();
  else if(S.view==='list')h=vList();
  else if(S.view==='import')h=vImport();
  else if(S.view==='edit')h=vEdit();
  else if(S.view==='lvl')h=vLevel(c);
+ else if(S.view==='create')h=vCreate(c);
  else if(S.view==='pbUpdate')h=vPbUpdate(c);
  else h=vChar(c);
  $('#app').innerHTML=h;
@@ -607,7 +609,8 @@ function vList(){
  if(S.localOnly.length)h+=`<div class="card" style="border:1px solid var(--gold)"><div>${S.localOnly.length} character${S.localOnly.length>1?'s are':' is'} saved only on this device.</div><button class="btn gold" data-a="uploadLocal">Move to online storage</button></div>`;
  if(S.sync==='loading'&&!list.length)h+=`<div class="card mute">Loading your characters…</div>`;
  else if(!list.length)h+=`<div class="card"><h2 class="serif" style="font-size:20px">No characters yet</h2><div class="mute">Create one by hand, import from Pathbuilder, or start with a sample to look around.</div><button class="btn line" data-a="sample">Try a sample character</button></div>`;
- for(const c of list){const s=stats(c);const hp=c.hp??s.maxHP;const [bg,fg]=avc(c.id);const cm=Object.keys(s.cm).filter(k=>k[0]!=='_');
+ for(const c of list.filter(x=>x.draft)){const cr=c.cr||{};const bits=[cr.anc&&LIB.byId[cr.anc]?LIB.byId[cr.anc].n:'',cr.cls&&LIB.byId[cr.cls]?LIB.byId[cr.cls].n:''].filter(Boolean).join(' ');h+=`<div class="cc" style="border-style:dashed"><div class="row" style="width:100%"><div style="flex:1"><div class="serif" style="font-size:19px">${esc(cr.name||'New character')}</div><div class="mute" style="font-size:13px">Being created${bits?' · '+esc(bits):''}</div></div></div><div class="row" style="width:100%"><button class="btn gold sm" style="flex:1" data-a="open" data-id="${esc(c.id)}">Continue creating</button><button class="btn line sm" data-a="crDiscard" data-id="${esc(c.id)}">Discard</button></div></div>`}
+ for(const c of list.filter(x=>!x.draft)){const s=stats(c);const hp=c.hp??s.maxHP;const [bg,fg]=avc(c.id);const cm=Object.keys(s.cm).filter(k=>k[0]!=='_');
   h+=`<button class="cc" data-a="open" data-id="${esc(c.id)}"><div class="row" style="gap:12px;width:100%"><div class="av" style="background:${bg};color:${fg}">${esc(initials(c.name))}</div><div style="flex:1"><div class="serif" style="font-size:20px">${esc(c.name)}</div><div class="mute" style="font-size:13px">${esc([c.ancestry,c.cls].filter(Boolean).join(' '))} · Level ${c.level}</div></div>${c.combat.round>1||c.combat.used.some(Boolean)?'<span class="chip" style="background:var(--gold);color:var(--gold-ink)">In combat</span>':''}</div>
   <div style="width:100%"><div class="row" style="justify-content:space-between;font-size:13px;margin-bottom:6px"><span class="mute">HP</span><b>${hp} / ${s.maxHP}</b></div><div class="bar" style="height:8px"><i style="width:${clamp(Math.round(hp/s.maxHP*100),0,100)}%;background:${hpCol(hp,s.maxHP)}"></i></div></div>
   ${cm.length?`<div style="font-size:13px;color:var(--purple)">${esc(cm.map(k=>cap(k)+(CONDS[k]&&CONDS[k].v?' '+s.cm[k]:'')).join(' · '))}</div>`:''}</button>`}
@@ -635,7 +638,7 @@ function vChar(c){
  const tabs=[['play','Play'],['sheet','Sheet'],['rules','Rules']];
  const wide=S.tab!=='rules';
  let side=`<div class="lab" style="color:var(--gold);padding:0 8px 12px">Path-Doer</div>`;
- for(const x of Object.values(S.chars).sort((a,b)=>a.name.localeCompare(b.name))){const [bg,fg]=avc(x.id);side+=`<button class="sbtn" data-a="open" data-id="${esc(x.id)}" aria-current="${x.id===c.id}"><span class="av" style="width:36px;height:36px;border-radius:10px;font-size:13px;background:${bg};color:${fg}">${esc(initials(x.name))}</span><span><span style="display:block;font-weight:600;font-size:14px">${esc(x.name)}</span><span class="mute" style="font-size:12px">${esc(x.cls)} ${x.level}</span></span></button>`}
+ for(const x of Object.values(S.chars).filter(x=>!x.draft).sort((a,b)=>a.name.localeCompare(b.name))){const [bg,fg]=avc(x.id);side+=`<button class="sbtn" data-a="open" data-id="${esc(x.id)}" aria-current="${x.id===c.id}"><span class="av" style="width:36px;height:36px;border-radius:10px;font-size:13px;background:${bg};color:${fg}">${esc(initials(x.name))}</span><span><span style="display:block;font-weight:600;font-size:14px">${esc(x.name)}</span><span class="mute" style="font-size:12px">${esc(x.cls)} ${x.level}</span></span></button>`}
  side+=`<button class="btn dash sm" style="margin-top:6px" data-a="toList">All characters</button><div style="flex:1"></div><div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:2px">${tabs.map(([k,l])=>`<button class="snav" data-a="tab" data-v="${k}" ${S.tab===k?'aria-current="page"':''}>${l}</button>`).join('')}<button class="snav" data-a="lvOpen" ${c.level>=20&&!c.lvl?'disabled':''}>${c.lvl?'Continue level-up':'Level up'}</button><button class="snav" data-a="edit">Edit character</button></div>`;
  const body=S.tab==='play'?vPlay(c,s):S.tab==='sheet'?vSheet(c,s):vRules(c,false);
  if(S.tab==='sheet'&&['feats','spells'].includes(S.stab))loadLib();
@@ -828,6 +831,13 @@ function vOverlay(c){
  if(S.ov==='lvUndoAsk')return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Undo"><h2 class="serif" style="font-size:22px">Undo ${c.lvlUndo&&c.lvlUndo.kind==='pb'?'the Pathbuilder update':'level-up'}?</h2><div style="color:#D5D8DE">${esc(c.name)} goes back to level ${c.lvlUndo?c.lvlUndo.snap.level:''} with the build from before. Your HP, conditions, effects, gear, money and notes stay as they are now.</div><div class="row"><button class="btn line" style="flex:1" data-a="closeOv">Keep it</button><button class="btn gold" style="flex:1" data-a="lvUndo">Undo</button></div></div></div>`;
  if(S.ov&&S.ov.lib){const e=LIB.byId[S.ov.lib];return e?vLibCard(c,e):''}
  if(S.ov==='libAbout')return vAbout();
+ if(S.ov==='newChoice')return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="New character"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">New character</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
+ <button class="item" style="text-align:left;border:1px solid var(--gold)" data-a="newGuided"><div style="flex:1"><b style="color:var(--gold)">Guided (recommended)</b><div class="mute" style="font-size:13px">Step by step: ancestry, background, class, boosts, skills, feats, spells and gear. The app works out the numbers.</div></div></button>
+ <button class="item" style="text-align:left" data-a="newQuick"><div style="flex:1"><b>Quick: enter by hand</b><div class="mute" style="font-size:13px">One form, for when you already know your numbers.</div></div></button>
+ <button class="item" style="text-align:left" data-a="newImport"><div style="flex:1"><b>Import from Pathbuilder</b><div class="mute" style="font-size:13px">Paste an export or choose the file.</div></div></button></div></div>`;
+ if(S.ov&&S.ov.gpick)return vGearPick(c);
+ if(S.ov&&S.ov.discard)return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Discard"><h2 class="serif" style="font-size:22px">Discard this new character?</h2><div class="mute">Everything chosen so far is removed.</div><div class="row"><button class="btn line" style="flex:1" data-a="closeOv">Keep it</button><button class="btn" style="flex:1;background:#5A2E2C;color:#fff" data-a="crDiscardYes">Discard</button></div></div></div>`;
+ if(S.ov&&S.ov.spick)return vSpellPick(c);
  if(S.ov==='export'){const txt=exportText();return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Export"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Export all characters</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div><div class="mute" style="font-size:14px">Keep this as a backup, or import it in another Path-Doer (for example your own server).</div><textarea class="in" id="expText" rows="8" readonly>${esc(txt)}</textarea><div class="row"><button class="btn gold" style="flex:1" data-a="copyExport">Copy</button>${SRV?`<a class="btn line" style="flex:1;text-decoration:none" download="path-doer-characters.json" href="data:application/json;charset=utf-8,${encodeURIComponent(txt)}">Download file</a>`:''}</div></div></div>`}
  if(S.ov==='bulkInfo'){const b=bulkOf(c);return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="How Bulk works"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">How Bulk works</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div><ul style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px;color:#D5D8DE"><li>You're <b>encumbered</b> above ${b.limit} Bulk (5 + your Strength modifier): clumsy 1 and −10 ft Speed. The app adds this by itself.</li><li>You can't carry more than <b>${b.max} Bulk</b> (10 + Strength).</li><li><b>L</b> means light: 10 light items count as 1 Bulk.</li><li><b>Storage spots</b> change what counts: the first 2 Bulk in a worn backpack don't count, a bag of holding's contents don't count, and things you didn't bring don't count at all. Set them up under "Storage spots and Bulk" at the bottom of the Gear tab.</li></ul></div></div>`}
  if(S.ov&&S.ov.item){
@@ -986,8 +996,9 @@ function vLevel(c){
  h+=`<div class="lvnav"><button class="btn line" style="flex:1" data-a="lvGo" data-i="${L.step-1}" ${L.step?'':'disabled'}>Back</button>${last?`<button class="btn gold" style="flex:2" data-a="lvDone">Confirm level ${L.to}</button>`:`<button class="btn gold" style="flex:2" data-a="lvGo" data-i="${L.step+1}">Next: ${STEPN[steps[L.step+1]]}</button>`}</div></div>`;
  return h;
 }
+function pickCtx(c){if(c.lvl)return {base:c,to:c.lvl.to};if(c.draft&&c.cr)return {base:buildChar(c),to:1};return null}
 function vPick(c){
- const sl=S.ov.pick,L=c.lvl;if(!L)return '';
+ const sl=S.ov.pick,X=pickCtx(c);if(!X)return '';const L={to:X.to};c=X.base;
  const list=featCands(c,sl,L.to,S.pq||'');
  return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="${SLOTN[sl]}"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">${SLOTN[sl]}</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
  <input class="in" id="pq" data-ui="pq" placeholder="Search feats" value="${esc(S.pq||'')}" aria-label="Search feats" autocomplete="off">
@@ -1013,6 +1024,160 @@ function mergePB(c,text){
  if(!n.languages)n.languages=c.languages;
  return n;
 }
+
+/* ---------- level 1 character creator ---------- */
+const TRAD={wizard:'arcane',cleric:'divine',druid:'primal',bard:'occult',oracle:'divine',psychic:'occult',magus:'arcane',animist:'divine',necromancer:'occult'};
+const CRSTEP={ancestry:'Ancestry',heritage:'Heritage',background:'Background',class:'Class',boosts:'Boosts',skills:'Skills',feats:'Feats',spells:'Spells',gear:'Gear',review:'Name & review'};
+const cE=id=>id&&LIB.byId[id]||null;
+function crKey(cr,K){const o=(K&&K.prog&&K.prog.key)||[];return o.length===1?o[0]:(o.includes(cr.key)?cr.key:'')}
+function crSteps(c){const K=cE(c.cr.cls);return ['ancestry','heritage','background','class','boosts','skills','feats'].concat(K&&K.start&&K.start.cast?['spells']:[],['gear','review'])}
+function crAttrs(cr){
+ const A=cE(cr.anc),B=cE(cr.bg),K=cE(cr.cls),at={str:0,dex:0,con:0,int:0,wis:0,cha:0},src={str:[],dex:[],con:[],int:[],wis:[],cha:[]};
+ const add=(a,n,l)=>{if(!a||!(a in at))return;at[a]+=n;src[a].push(l)};
+ if(A&&A.anc){if(cr.alt)(cr.ab.alt||[]).forEach(a=>add(a,1,'Ancestry'));else{A.anc.b.forEach((o,i)=>add(o.length===1?o[0]:(cr.ab.anc||[])[i],1,'Ancestry'));(A.anc.f||[]).forEach(a=>add(a,-1,'Flaw'))}}
+ if(B&&B.bg)B.bg.b.forEach((o,i)=>add(o.length===1?o[0]:(cr.ab.bg||[])[i],1,'Background'));
+ if(K)add(crKey(cr,K),1,'Class');
+ (cr.ab.free||[]).forEach(a=>add(a,1,'Free'));
+ return {attrs:at,src,over:ATTRS.filter(a=>at[a]>4)};
+}
+function crFixedSkills(cr){const K=cE(cr.cls),B=cE(cr.bg);const s=new Set([...((K&&K.start&&K.start.sk)||[]),...((B&&B.bg&&B.bg.sk)||[])]);return [...s].filter(k=>SKILLS.some(([x])=>x===k))}
+function crSkillCount(cr){const K=cE(cr.cls),B=cE(cr.bg);if(!K||!K.start)return 0;const int=crAttrs(cr).attrs.int;const ks=K.start.sk||[],bs=(B&&B.bg&&B.bg.sk)||[];const overlap=bs.filter(x=>ks.includes(x)).length;return Math.max(0,K.start.add+int+overlap)}
+function priceCp(e){const p=((e.m||[]).find(x=>x[0]==='Price')||[])[1]||'';let cp=0;for(const m of p.matchAll(/([\d,]+)\s*(pp|gp|sp|cp)/g)){const n=num(m[1].replace(/,/g,''));cp+=n*({pp:1000,gp:100,sp:10,cp:1})[m[2]]}return cp}
+const fmtCp=cp=>{const neg=cp<0;cp=Math.abs(cp);const g=Math.floor(cp/100),s=Math.floor(cp%100/10),c=cp%10;return (neg?'−':'')+[g?g+' gp':'',s?s+' sp':'',c?c+' cp':''].filter(Boolean).join(' ')||'0 gp'};
+function crGearCp(cr){const g=cr.gear;let t=0;for(const id of [g.armor,g.shield,...g.weapons])if(cE(id))t+=priceCp(cE(id));if(g.pack){const p=LIB.all.find(e=>e.k==='item'&&e.n==="Adventurer's Pack");if(p)t+=priceCp(p)}return t}
+function libWeapon(e){
+ const w=e.w||{},tr=e.tr||[],thrown=tr.some(t=>t.startsWith('thrown')),ranged=w.range>0&&!thrown;
+ const nice=tr.filter(t=>!['agile','finesse'].includes(t)).map(t=>t.replace(/-/g,' ').replace(/\b(d\d+)\b/,'$1')).map(cap);
+ return {name:e.n,cat:['simple','martial','advanced','unarmed'].includes(w.cat)?w.cat:'simple',attr:ranged?'dex':tr.includes('finesse')?'fin':'str',die:w.die||'d4',striking:0,pot:0,dtype:w.dt||'',dmgAttr:ranged?(tr.includes('propulsive')?'half':'none'):'str',agile:tr.includes('agile'),traits:[w.range?((thrown?'Thrown ':'Range ')+w.range+' ft'):'',...nice.filter(t=>!/^Thrown/.test(t))].filter(Boolean).join(' · '),extra:'',dmgBonus:0};
+}
+function buildChar(d){
+ const cr=d.cr,c=blank();c.id=d.id;c.level=1;
+ const A=cE(cr.anc),H=cE(cr.her),B=cE(cr.bg),K=cE(cr.cls);
+ c.name=(cr.name||'').trim()||'New character';c.attrs=crAttrs(cr).attrs;
+ if(A&&A.anc){c.ancestry=A.n;c.hpAnc=A.anc.hp||8;c.speed=A.anc.speed||25;c.languages=(A.anc.lang||[]).map(cap).join(', ')}
+ if(H)c.heritage=H.n;if(B)c.background=B.n;
+ const P={perception:0,fortitude:0,reflex:0,will:0,classDC:0,unarmored:0,light:0,medium:0,heavy:0,unarmed:0,simple:0,martial:0,advanced:0,skills:{}};
+ if(K&&K.start){const st=K.start;c.cls=K.n;c.hpCls=K.prog.hp||8;c.keyAttr=crKey(cr,K)||(K.prog.key||['str'])[0];
+  Object.assign(P,st.att||{},st.def||{});P.fortitude=st.sav.fortitude||0;P.reflex=st.sav.reflex||0;P.will=st.sav.will||0;P.perception=st.per||0;P.classDC=1;
+  for(const [l,n] of (K.prog.ft||[]))if(l===1){const e=featureEntry(n);c.feats.push({name:n,type:'Class feature',level:1,text:'',...(e?{lib:e.i}:{})})}}
+ c.prof=P;
+ for(const k of crFixedSkills(cr))P.skills[k]=1;for(const k of cr.skills)P.skills[k]=Math.max(1,P.skills[k]||0);
+ c.lores=((B&&B.bg&&B.bg.lore)||[]).map(n=>({name:n,rank:1}));
+ for(const n of ((B&&B.bg&&B.bg.feat)||[])){const e=LIB.all.find(x=>x.k==='feat'&&x.n===n);c.feats.push({name:n,type:'Skill',level:1,text:'',...(e?{lib:e.i}:{})})}
+ for(const sl of ['anc','cls','skf']){const e=cE(cr.picks[sl]);if(e)c.feats.push({name:e.n,type:sl==='cls'?((e.tr||[]).includes('archetype')?'Archetype':'Class'):sl==='skf'?'Skill':'Ancestry',level:1,text:'',lib:e.i})}
+ if(K&&K.start&&K.start.cast){const tr=cr.trad||TRAD[norm(K.n)]||'';const sug=slotSuggest(c,1);c.spell={on:true,trad:cap(tr),attr:c.keyAttr,rank:1,slots:{1:{max:cr.slots1??(sug?sug[1]:2),used:0}},list:cr.spells.map(id=>cE(id)).filter(Boolean).map(e=>({name:e.n,rank:e.c==='cantrip'?0:1,lib:e.i}))}}
+ c.sections=[{id:'aw',name:'Armor & weapons'},{id:'gear',name:'Gear'}];c.items=[];
+ const g=cr.gear,ar=cE(g.armor),sh=cE(g.shield);
+ if(ar&&ar.ar){c.armor={name:ar.n,cat:ar.ar.cat,ac:ar.ar.ac,dexCap:ar.ar.dex??99,pot:0,res:0,check:ar.ar.check,spd:ar.ar.spd,str:ar.ar.str};c.items.push({id:uid(),name:ar.n,qty:1,bulk:ar.b||'',sec:'aw',store:'worn',lib:ar.i})}
+ if(sh&&sh.sh){c.shield={on:true,name:sh.n,ac:sh.sh[0],hard:sh.sh[1],max:sh.sh[2],bt:sh.sh[3],hp:sh.sh[2]};c.items.push({id:uid(),name:sh.n,qty:1,bulk:sh.b||'',sec:'aw',store:'held',lib:sh.i})}
+ for(const id of g.weapons){const e=cE(id);if(!e)continue;c.weapons.push(libWeapon(e));c.items.push({id:uid(),name:e.n,qty:1,bulk:e.b||'',sec:'aw',store:'held',lib:e.i})}
+ if(g.pack){const p=LIB.all.find(e=>e.k==='item'&&e.n==="Adventurer's Pack");if(p)c.items.push({id:uid(),name:p.n,qty:1,bulk:p.b||'',sec:'gear',store:'pack',lib:p.i,note:'Backpack, bedroll, chalk, flint and steel, rope, rations, soap, torches, waterskin'})}
+ const left=1500-crGearCp(cr);const L=Math.max(0,left);c.money={pp:0,gp:Math.floor(L/100),sp:Math.floor(L%100/10),cp:L%10};
+ c.items.forEach(it=>{it.note=it.note||'';it.fav=false;it.pin=false});
+ c.hp=null;return fix(c);
+}
+function crTodo(c){const cr=c.cr,t=[],A=cE(cr.anc),B=cE(cr.bg),K=cE(cr.cls);
+ if(!A)t.push('Ancestry');if(!cE(cr.her))t.push('Heritage');if(!B)t.push('Background');if(!K)t.push('Class');
+ if(A&&A.anc){if(cr.alt?(cr.ab.alt||[]).filter(Boolean).length<2:A.anc.b.some((o,i)=>o.length>1&&!(cr.ab.anc||[])[i]))t.push('Ancestry boosts')}
+ if(B&&B.bg&&B.bg.b.some((o,i)=>o.length>1&&!(cr.ab.bg||[])[i]))t.push('Background boosts');
+ if(K&&!crKey(cr,K))t.push('Key attribute');if((cr.ab.free||[]).length<4)t.push('Free boosts');
+ if(crAttrs(cr).over.length)t.push('An attribute above +4');
+ if(K&&cr.skills.length<crSkillCount(cr))t.push('Skills ('+cr.skills.length+' of '+crSkillCount(cr)+')');
+ const pg=(K&&K.prog)||DEF_PROG;for(const sl of ['anc','cls','skf'])if((pg[sl]||[]).includes(1)&&!cr.picks[sl])t.push(SLOTN[sl]);
+ if(K&&K.start&&K.start.cast&&!(cr.trad||TRAD[norm(K.n)]))t.push('Spell tradition');
+ return t;
+}
+function crListRows(c){
+ const cr=c.cr,st=crSteps(c)[cr.step],q=norm(S.crq||'');
+ const kind={ancestry:'ancestry',heritage:'heritage',background:'background',class:'class'}[st];
+ const A=cE(cr.anc);
+ let list=LIB.all.filter(e=>e.k===kind&&(!q||e._n.includes(q)||e._w.some(w=>w.startsWith(q))));
+ if(kind==='heritage')list=list.filter(e=>A&&(e.her===A.n)||e.her==='*');
+ const sel={ancestry:cr.anc,heritage:cr.her,background:cr.bg,class:cr.cls}[st];
+ const rk={common:0,uncommon:1,rare:2,unique:3};
+ list.sort((a,b)=>(kind==='heritage'?(a.her==='*')-(b.her==='*'):0)||(rk[a.r||'common']-rk[b.r||'common'])||a.n.localeCompare(b.n));
+ return list.slice(0,150).map(e=>{const on=e.i===sel;const info=kind==='ancestry'&&e.anc?`HP ${e.anc.hp} · Speed ${e.anc.speed} ft`:kind==='class'&&e.prog?`HP ${e.prog.hp} + Con · key: ${(e.prog.key||[]).map(a=>ANAME[a]).join(' or ')}`:kind==='background'&&e.bg?`Trained: ${[...e.bg.sk.map(cap),...e.bg.lore].join(', ')}${e.bg.feat.length?' · '+e.bg.feat.join(', '):''}`:kind==='heritage'?(e.her==='*'?'Versatile heritage':''):'';
+  return `<button class="lrow" data-a="crSet" data-id="${e.i}" aria-pressed="${on}" style="${on?'outline:2px solid var(--gold)':''}"><div style="flex:1;min-width:0"><div class="row" style="gap:6px;align-items:baseline"><b>${esc(e.n)}</b>${e.r?`<span class="mute" style="font-size:11px">${cap(e.r)}</span>`:''}</div>${info?`<div style="font-size:12px;color:var(--gold)">${esc(info)}</div>`:''}<div class="snip">${esc(plain(e.d,130))}</div></div>${on?'<span class="chip" style="background:var(--gold);color:var(--gold-ink);flex:none">Chosen</span>':''}</button>`}).join('')||'<div class="card mute">Nothing found.</div>';
+}
+function boostRow(label,opts,cur,act,i,taken){return `<div class="fld"><span>${label}</span><div class="kinds" style="flex-wrap:wrap">${opts.map(a=>`<button class="pick sm" data-a="${act}" data-i="${i}" data-k="${a}" aria-pressed="${cur===a}" ${taken.includes(a)&&cur!==a?'disabled':''}>${ANAME[a]}</button>`).join('')}</div></div>`}
+function vCreate(c){
+ if(!c||!c.cr)return '';loadLib();
+ if(!LIB.ready)return `<div class="list"><div class="card mute" id="libprog">Loading the rules library… ${LIB.done} of ${LIBFILES.length}</div></div>`;
+ const cr=c.cr,steps=crSteps(c);cr.step=clamp(cr.step,0,steps.length-1);const st=steps[cr.step];
+ const A=cE(cr.anc),H=cE(cr.her),B=cE(cr.bg),K=cE(cr.cls);
+ let h=`<div class="list lvl"><div class="row" style="justify-content:space-between"><h1 class="serif" style="font-size:24px">New character</h1><button class="btn line sm" data-a="crClose" aria-label="Close and keep progress">${ICON.x}</button></div>
+ <div class="kinds" role="tablist" aria-label="Steps">${steps.map((x,i)=>`<button class="pick sm" data-a="crGo" data-i="${i}" aria-pressed="${i===cr.step}">${i+1}. ${CRSTEP[x]}</button>`).join('')}</div>`;
+ const chosen=(e,extra='')=>e?`<section class="card" style="gap:6px;border:1px solid var(--gold)"><div class="row" style="justify-content:space-between;align-items:baseline"><b style="font-size:17px">${esc(e.n)}</b><button class="btn line sm" data-a="libOpen" data-id="${e.i}">Read</button></div>${extra}<div class="mute" style="font-size:13px">${esc(plain(e.d,260))}</div></section>`:'';
+ if(['ancestry','heritage','background','class'].includes(st)){
+  const e={ancestry:A,heritage:H,background:B,class:K}[st];
+  let extra='';
+  if(st==='ancestry'&&A&&A.anc)extra=`<div style="font-size:13px">HP ${A.anc.hp} · Speed ${A.anc.speed} ft · Size ${esc(A.anc.size||'')} · Boosts: ${A.anc.b.map(o=>o.length===1?ANAME[o[0]]:'free').join(', ')}${A.anc.f.length?' · Flaw: '+A.anc.f.map(a=>ANAME[a]).join(', '):''} · Languages: ${esc(A.anc.lang.map(cap).join(', '))}</div>`;
+  if(st==='background'&&B&&B.bg)extra=`<div style="font-size:13px">Boosts: ${B.bg.b.map(o=>o.length===6?'free':o.map(a=>ANAME[a]).join(' or ')).join(', ')} · Trained: ${esc([...B.bg.sk.map(cap),...B.bg.lore].join(', '))}${B.bg.feat.length?' · Feat: '+esc(B.bg.feat.join(', ')):''}</div>`;
+  if(st==='class'&&K&&K.prog)extra=`<div style="font-size:13px">HP ${K.prog.hp} + Con per level · Key attribute: ${(K.prog.key||[]).map(a=>ANAME[a]).join(' or ')}${K.start&&K.start.cast?' · Casts spells':''}</div>`;
+  if(st==='heritage'&&!A)h+=`<section class="banner"><div>Choose an ancestry first.</div></section>`;
+  h+=chosen(e,extra);
+  h+=`<label class="row" style="height:48px;padding:0 12px;border-radius:12px;background:var(--card);border:1px solid var(--line)">${ICON.rules}<input id="crq" data-ui="crq" value="${esc(S.crq||'')}" placeholder="Search ${CRSTEP[st].toLowerCase()}s" aria-label="Search" autocomplete="off" style="flex:1;background:transparent;border:0;outline:none;font-size:16px"></label><div id="crlist" style="display:flex;flex-direction:column;gap:6px">${crListRows(c)}</div>`;
+ }
+ if(st==='boosts'){
+  const at=crAttrs(cr);
+  if(A&&A.anc){h+=`<section class="card" style="gap:8px"><span class="lab">Ancestry: ${esc(A.n)}</span><label class="row" style="gap:10px;min-height:40px"><input type="checkbox" data-a="crAlt" ${cr.alt?'checked':''} style="width:22px;height:22px"> <span>Use two free boosts instead (and no flaw)</span></label>`;
+   if(cr.alt){const t=cr.ab.alt||[];h+=[0,1].map(i=>boostRow('Free boost '+(i+1),ATTRS,t[i],'crAltB',i,t.filter((x,j)=>j!==i))).join('')}
+   else{const fixed=A.anc.b.filter(o=>o.length===1).map(o=>o[0]);const ch=cr.ab.anc||[];h+=A.anc.b.map((o,i)=>o.length===1?`<div class="fld"><span>Boost</span><div><span class="pick sm" style="display:inline-flex;align-items:center;background:var(--card2)">${ANAME[o[0]]} (fixed)</span></div></div>`:boostRow(o.length===6?'Free boost':'Boost',o,ch[i],'crAncB',i,[...fixed,...ch.filter((x,j)=>j!==i)])).join('');if(A.anc.f.length)h+=`<div style="font-size:13px;color:var(--red)">Flaw: ${A.anc.f.map(a=>ANAME[a]+' −1').join(', ')}</div>`}
+   h+=`</section>`}
+  if(B&&B.bg){const ch=cr.ab.bg||[];h+=`<section class="card" style="gap:8px"><span class="lab">Background: ${esc(B.n)}</span>${B.bg.b.map((o,i)=>o.length===1?`<div class="mute">${ANAME[o[0]]} (fixed)</div>`:boostRow(o.length===6?'Free boost':'One of these',o,ch[i],'crBgB',i,ch.filter((x,j)=>j!==i))).join('')}</section>`}
+  if(K&&K.prog){const o=K.prog.key||[];h+=`<section class="card" style="gap:8px"><span class="lab">Class: ${esc(K.n)}</span>${o.length===1?`<div class="mute">Key attribute: ${ANAME[o[0]]} (fixed)</div>`:boostRow('Key attribute',o,cr.key,'crKey',0,[])}</section>`}
+  const fr=cr.ab.free||[];
+  h+=`<section class="card" style="gap:8px"><span class="lab">Four free boosts</span><div class="mute" style="font-size:13px">Four different attributes. Nothing can go above +4 at level 1.</div><div class="kinds" style="flex-wrap:wrap">${ATTRS.map(a=>`<button class="pick" data-a="crFree" data-k="${a}" aria-pressed="${fr.includes(a)}">${ANAME[a]}</button>`).join('')}</div><div class="mute" style="font-size:13px">${fr.length} of 4 chosen</div></section>`;
+  h+=`<section class="card" style="gap:6px"><span class="lab">Result</span><div class="attrs">${ATTRS.map(a=>`<div style="${at.over.includes(a)?'outline:2px solid var(--red)':''}"><div class="mute" style="font-size:11px;font-weight:600">${ANAME[a]}</div><b style="font-size:19px">${sg(at.attrs[a])}</b></div>`).join('')}</div><div class="meta" style="font-size:12px">${ATTRS.filter(a=>at.src[a].length).map(a=>`<div class="mk">${ANAME[a]}</div><div>${esc(at.src[a].join(', '))}</div>`).join('')}</div>${at.over.length?`<div style="color:var(--red);font-size:13px">${at.over.map(a=>ANAME[a]).join(', ')} is above +4. Move a boost elsewhere.</div>`:''}</section>`;
+ }
+ if(st==='skills'){
+  const fixed=crFixedSkills(cr),n=crSkillCount(cr);
+  h+=`<section class="card" style="gap:8px"><span class="lab">Trained skills</span><div class="mute" style="font-size:13px">${K?esc(K.n)+' gives '+K.start.add+' skills of your choice, plus your Intelligence ('+sg(crAttrs(cr).attrs.int)+')':'Choose a class first'}${B&&B.bg&&B.bg.sk.some(x=>((K&&K.start.sk)||[]).includes(x))?', plus 1 because your background and class overlap':''}. Your class text may also name a specific choice, such as Acrobatics or Athletics.</div>
+  <div class="row" style="flex-wrap:wrap;gap:6px">${SKILLS.map(([k])=>{const f=fixed.includes(k),on=f||cr.skills.includes(k);return `<button class="pick" data-a="crSkill" data-k="${k}" aria-pressed="${on}" ${f?'disabled':''}>${cap(k)}${f?' (given)':''}</button>`}).join('')}</div>
+  <div style="font-size:14px;color:${cr.skills.length>n?'var(--gold)':'var(--ink)'}">${cr.skills.length} of ${n} chosen${cr.skills.length>n?' (more than the usual number)':''}</div>${B&&B.bg&&B.bg.lore.length?`<div class="mute" style="font-size:13px">Also trained in ${esc(B.bg.lore.join(', '))} from your background.</div>`:''}</section>`;
+ }
+ if(st==='feats'){
+  const pg=(K&&K.prog)||DEF_PROG,slots=['anc','cls','skf'].filter(sl=>(pg[sl]||[]).includes(1));
+  if(B&&B.bg&&B.bg.feat.length)h+=`<section class="card" style="gap:4px"><span class="lab">From your background</span><b>${esc(B.bg.feat.join(', '))}</b></section>`;
+  h+=slots.map(sl=>{const e=cE(cr.picks[sl]);return `<div class="card" style="gap:8px"><span class="lab">${SLOTN[sl]}</span>${e?`<div><b>${esc(e.n)}</b> <span class="mute" style="font-size:12px">Feat ${e.l}</span><div class="mute" style="font-size:13px">${esc(plain(e.d,150))}</div></div><div class="row"><button class="btn line sm" style="flex:1" data-a="libOpen" data-id="${e.i}">Read</button><button class="btn line sm" style="flex:1" data-a="lvPick" data-s="${sl}">Change</button></div>`:`<button class="btn gold" data-a="lvPick" data-s="${sl}" ${(sl==='cls'&&!K)||(sl==='anc'&&!A)?'disabled':''}>Choose ${SLOTN[sl].toLowerCase()}</button>`}</div>`}).join('');
+ }
+ if(st==='spells'&&K){
+  const def=TRAD[norm(K.n)];const tr=cr.trad||def||'';const sug=slotSuggest({cls:K.n},1);
+  h+=`<section class="card" style="gap:8px"><span class="lab">Tradition</span>${def?`<div>${cap(def)} <span class="mute" style="font-size:13px">(from your class)</span></div>`:`<div class="mute" style="font-size:13px">Your class option decides this (for example your bloodline or patron).</div><div class="kinds" style="flex-wrap:wrap">${['arcane','divine','occult','primal'].map(t=>`<button class="pick" data-a="crTrad" data-k="${t}" aria-pressed="${cr.trad===t}">${cap(t)}</button>`).join('')}</div>`}
+  <label class="fld" style="max-width:220px"><span>Rank 1 spell slots per day</span><input class="in" type="number" inputmode="numeric" min="0" data-ui="crSlots" value="${cr.slots1??(sug?sug[1]:2)}"></label></section>`;
+  const sp=cr.spells.map(id=>cE(id)).filter(Boolean);
+  for(const [kind,label,hint] of [['cantrip','Cantrips','Most casters start with 5 cantrips. Check your class.'],['spell','Rank 1 spells','Spells you prepare from or know. Check your class for how many.']]){
+   const mine=sp.filter(e=>kind==='cantrip'?e.c==='cantrip':e.c!=='cantrip');
+   h+=`<section class="card" style="gap:8px"><div class="row" style="justify-content:space-between"><span class="lab">${label} (${mine.length})</span><button class="btn line sm" data-a="crSpellPick" data-k="${kind}" ${tr?'':'disabled'}>+ Add</button></div><div class="mute" style="font-size:13px">${hint}</div>${mine.map(e=>`<div class="irow"><button style="flex:1;text-align:left;min-height:40px" data-a="libOpen" data-id="${e.i}"><b>${esc(e.n)}</b>${e.a&&ACTXT[e.a]?` <span style="color:var(--gold);font-size:12px">${ACTXT[e.a]}</span>`:''}</button><button class="pin" data-a="crSpellRm" data-id="${e.i}" aria-label="Remove ${esc(e.n)}">${ICON.x}</button></div>`).join('')}</section>`}
+ }
+ if(st==='gear'){
+  const g=cr.gear,left=1500-crGearCp(cr);
+  const slot=(kind,label,id)=>{const e=cE(id);return `<section class="card" style="gap:8px"><div class="row" style="justify-content:space-between"><span class="lab">${label}</span><button class="btn line sm" data-a="crGearPick" data-k="${kind}">${e?'Change':'Choose'}</button></div>${e?`<div class="irow"><div style="flex:1;padding:6px 0"><b>${esc(e.n)}</b><div class="mute" style="font-size:12px">${esc(((e.m||[]).filter(x=>['Price','AC bonus','Damage','Hardness'].includes(x[0])).map(x=>x[0]+' '+x[1])).join(' · '))}</div></div><button class="pin" data-a="crGearRm" data-k="${kind}" aria-label="Remove">${ICON.x}</button></div>`:`<div class="mute" style="font-size:13px">${kind==='armor'?'None: you fight unarmored.':'None.'}</div>`}</section>`};
+  h+=`<section class="banner"><div style="flex:1"><b>Money left: ${fmtCp(left)}</b><div class="mute" style="font-size:13px">You start with 15 gp. Prices are taken off as you pick.</div></div></section>`;
+  h+=slot('armor','Armor',g.armor)+slot('shield','Shield',g.shield);
+  h+=`<section class="card" style="gap:8px"><div class="row" style="justify-content:space-between"><span class="lab">Weapons (${g.weapons.length})</span><button class="btn line sm" data-a="crGearPick" data-k="weapon">+ Add</button></div>${g.weapons.map(id=>cE(id)).filter(Boolean).map(e=>`<div class="irow"><div style="flex:1;padding:6px 0"><b>${esc(e.n)}</b><div class="mute" style="font-size:12px">${esc(((e.m||[]).filter(x=>['Price','Damage','Range'].includes(x[0])).map(x=>x[0]+' '+x[1])).join(' · '))}</div></div><button class="pin" data-a="crWeapRm" data-id="${e.i}" aria-label="Remove ${esc(e.n)}">${ICON.x}</button></div>`).join('')}</section>
+  <label class="card row" style="gap:10px;min-height:44px;flex-direction:row;align-items:center"><input type="checkbox" data-a="crPack" ${g.pack?'checked':''} style="width:22px;height:22px"><span>Adventurer's Pack <span class="mute" style="font-size:13px">(backpack, bedroll, rope, rations, torches and more)</span></span></label>`;
+ }
+ if(st==='review'){
+  const b=buildChar(c),s=stats(b),todo=crTodo(c);
+  h+=`<section class="card" style="gap:8px"><label class="fld"><span>Name</span><input class="in" id="crName" data-ui="crName" value="${esc(cr.name||'')}" placeholder="Your character's name" autocomplete="off"></label><div class="mute" style="font-size:14px">${esc([b.ancestry,b.heritage&&b.heritage!==b.ancestry?'('+b.heritage+')':'',b.background,b.cls].filter(Boolean).join(' · '))} · Level 1</div></section>
+  <section class="attrs">${ATTRS.map(a=>`<div><div class="mute" style="font-size:11px;font-weight:600">${ANAME[a]}</div><b style="font-size:19px">${sg(b.attrs[a])}</b></div>`).join('')}</section>
+  <section class="defs">${[['HP',s.maxHP,0],['AC',s.ac.v,0],['Fort',s.fort.v,1],['Ref',s.ref.v,1],['Will',s.will.v,1]].map(([k,v,sgn])=>`<div class="def"><span class="mute" style="font-size:11px;font-weight:600">${k}</span><b>${sgn?sg(v):v}</b></div>`).join('')}</section>
+  <section class="card" style="gap:6px"><div class="meta"><div class="mk">Perception</div><div>${sg(s.per.v)}</div><div class="mk">Class DC</div><div>${s.classDC.v}</div><div class="mk">Speed</div><div>${s.speed} ft</div>${s.strikes.map(x=>`<div class="mk">${esc(x.w.name)}</div><div>${sg(x.a[0])} · ${esc(x.dmg)}</div>`).join('')}${s.spAtk?`<div class="mk">Spells</div><div>attack ${sg(s.spAtk.v)} · DC ${s.spDC.v}</div>`:''}<div class="mk">Trained</div><div>${esc(s.skills.filter(x=>x.r>0).map(x=>cap(x.k)+' '+sg(x.v)).concat(s.lores.map(x=>x.k+' '+sg(x.v))).join(', '))}</div><div class="mk">Feats</div><div>${esc(b.feats.map(f=>f.name).join(', '))}</div><div class="mk">Money</div><div>${b.money.gp} gp ${b.money.sp} sp ${b.money.cp} cp</div></div></section>
+  ${todo.length?`<section class="banner"><div><b>Not done yet</b><div class="mute" style="font-size:13px">${esc(todo.join(' · '))}. You can create the character anyway and fix things under Edit.</div></div></section>`:''}`;
+ }
+ const last=cr.step===steps.length-1;
+ h+=`<div class="lvnav"><button class="btn line" style="flex:1" data-a="crGo" data-i="${cr.step-1}" ${cr.step?'':'disabled'}>Back</button>${last?`<button class="btn gold" style="flex:2" data-a="crDone">Create character</button>`:`<button class="btn gold" style="flex:2" data-a="crGo" data-i="${cr.step+1}">Next: ${CRSTEP[steps[cr.step+1]]}</button>`}</div></div>`;
+ return h;
+}
+function gearRows(c){const k=S.ov.gpick,q=norm(S.gq||'');const cat={armor:'Armor',shield:'Shield',weapon:'Weapon'}[k];
+ const list=LIB.all.filter(e=>e.k==='item'&&e.c===cat&&(e.l??0)<=0&&!e.r&&(!q||e._n.includes(q)||e._w.some(w=>w.startsWith(q)))).sort((a,b)=>a.n.localeCompare(b.n)).slice(0,120);
+ return list.map(e=>`<button class="lrow" data-a="crGearSet" data-id="${e.i}"><div style="flex:1;min-width:0"><b>${esc(e.n)}</b><div class="mute" style="font-size:12px">${esc((e.m||[]).filter(x=>['AC bonus','Dex cap','Damage','Category','Hardness','Range','Strength'].includes(x[0])).map(x=>x[0]+' '+x[1]).join(' · '))}</div></div><span class="mute" style="font-size:12px;flex:none">${esc(((e.m||[]).find(x=>x[0]==='Price')||['',''])[1])}</span></button>`).join('')||'<div class="card mute">Nothing found.</div>'}
+function vGearPick(c){const k=S.ov.gpick;return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Choose"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Choose ${k==='armor'?'armor':k==='shield'?'a shield':'a weapon'}</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div><input class="in" id="gq" data-ui="gq" placeholder="Search" value="${esc(S.gq||'')}" autocomplete="off" aria-label="Search"><div class="mute" style="font-size:12px">Common starting gear (item level 0).</div><div id="gqlist" style="display:flex;flex-direction:column;gap:6px">${gearRows(c)}</div></div></div>`}
+function spellRows(c){const cr=c.cr,K=cE(cr.cls),tr=cr.trad||(K&&TRAD[norm(K.n)])||'',k=S.ov.spick,q=norm(S.sq||'');
+ const list=LIB.all.filter(e=>e.k==='spell'&&(e.tt||[]).includes(tr)&&(k==='cantrip'?e.c==='cantrip':e.c==='spell'&&e.l===1)&&!cr.spells.includes(e.i)&&(!q||e._n.includes(q)||e._w.some(w=>w.startsWith(q)))).sort((a,b)=>(a.r?1:0)-(b.r?1:0)||a.n.localeCompare(b.n)).slice(0,150);
+ return list.map(e=>`<button class="lrow" data-a="crSpellAdd" data-id="${e.i}"><div style="flex:1;min-width:0"><div class="row" style="gap:6px;align-items:baseline"><b>${esc(e.n)}</b>${e.a&&ACTXT[e.a]?`<span style="color:var(--gold);font-size:12px">${ACTXT[e.a]}</span>`:''}${e.r?`<span class="mute" style="font-size:11px">${cap(e.r)}</span>`:''}</div><div class="snip">${esc(plain(e.d,110))}</div></div></button>`).join('')||'<div class="card mute">Nothing found.</div>'}
+function vSpellPick(c){return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Add spell"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Add ${S.ov.spick==='cantrip'?'a cantrip':'a rank 1 spell'}</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div><input class="in" id="sq" data-ui="sq" placeholder="Search" value="${esc(S.sq||'')}" autocomplete="off" aria-label="Search"><div id="sqlist" style="display:flex;flex-direction:column;gap:6px">${spellRows(c)}</div></div></div>`}
 
 /* ---------- edit form ---------- */
 function sel(path,val,opts,attrs=''){return `<select class="in" data-d="${path}" ${attrs}>${opts.map(([v,l])=>`<option value="${esc(v)}" ${String(v)===String(val)?'selected':''}>${esc(l)}</option>`).join('')}</select>`}
@@ -1054,12 +1219,15 @@ function setHP(c,s,newHP){
 }
 function takeDamage(c,s,amt){let a=amt;const t=Math.min(c.temp,a);c.temp-=t;a-=t;setHP(c,s,(c.hp??s.maxHP)-a)}
 const A={
- open(e){if(S.cur!==e.dataset.id)S.stab='skills';S.cur=e.dataset.id;S.view='char';S.tab='play';S.open={};S.addOpen=null;scrollTo(0,0)},
+ open(e){const oc=S.chars[e.dataset.id];if(oc&&oc.draft){S.cur=e.dataset.id;S.view='create';S.crq='';return}if(S.cur!==e.dataset.id)S.stab='skills';S.cur=e.dataset.id;S.view='char';S.tab='play';S.open={};S.addOpen=null;scrollTo(0,0)},
  toList(){S.view='list';S.pbErr='';S.confirmDel=false},
  tab(e){S.tab=e.dataset.v;if(e.dataset.st)S.stab=e.dataset.st;if(e.dataset.lk){S.lf.k=e.dataset.lk;saveLF()}S.view='char';scrollTo(0,0)},
  stab(e){S.stab=e.dataset.v;S.addOpen=null},
  sample(){const c=sample();S.chars[c.id]=c;save(c,true);S.cur=c.id;S.stab='skills';S.view='char';S.tab='play'},
- new(){S.draft=blank();S.view='edit';S.confirmDel=false;scrollTo(0,0)},
+ new(){S.ov='newChoice'},
+ newQuick(){S.ov=null;S.draft=blank();S.view='edit';S.confirmDel=false;scrollTo(0,0)},
+ newGuided(){const c=blank();c.draft=true;c.name='';c.cr={step:0,anc:'',her:'',bg:'',cls:'',alt:false,ab:{anc:[],alt:[],bg:[],free:[]},key:'',skills:[],picks:{},spells:[],trad:'',slots1:null,gear:{armor:'',shield:'',weapons:[],pack:true},name:''};S.chars[c.id]=c;save(c,true);S.cur=c.id;S.view='create';S.ov=null;S.crq='';scrollTo(0,0)},
+ newImport(){S.ov=null;S.view='import';S.pbErr=''},
  edit(){S.draft=clone(cur());S.view='edit';S.confirmDel=false;scrollTo(0,0)},
  cancelEdit(){S.view=S.chars[S.draft.id]?'char':'list';S.draft=null},
  saveEdit(){const d=S.draft;d.level=clamp(num(d.level,1),1,20);if(!String(d.name).trim())d.name='Unnamed';const old=S.chars[d.id];
@@ -1122,11 +1290,38 @@ const A={
  addFeat(){const c=cur(),n=$('#nfName').value.trim();if(!n)return toast('Give the feat a name');c.feats.push({name:n,type:$('#nfType').value,level:num($('#nfLvl').value,''),text:$('#nfText').value.trim()});S.addOpen='feat';save(c);toast('Added')},
  delFeat(e){const c=cur();c.feats.splice(num(e.dataset.i),1);save(c)},
  bulkInfo(){S.ov='bulkInfo'},
+ crClose(){S.view='list';toast('Saved. Continue any time from your character list.')},
+ crGo(e){const c=cur();c.cr.step=num(e.dataset.i);S.crq='';save(c);scrollTo(0,0)},
+ crSet(e){const c=cur(),cr=c.cr,id=e.dataset.id,x=cE(id),st=crSteps(c)[cr.step];
+  if(st==='ancestry'){if(cr.anc!==id){cr.anc=id;cr.her='';cr.ab.anc=[];cr.ab.alt=[];delete cr.picks.anc}}
+  if(st==='heritage')cr.her=id;
+  if(st==='background'){if(cr.bg!==id){cr.bg=id;cr.ab.bg=[]}}
+  if(st==='class'){if(cr.cls!==id){cr.cls=id;cr.key='';delete cr.picks.cls;delete cr.picks.skf;cr.spells=[];cr.trad='';cr.slots1=null}}
+  save(c)},
+ crAlt(){const c=cur();c.cr.alt=!c.cr.alt;save(c)},
+ crAltB(e){const c=cur(),t=c.cr.ab.alt||(c.cr.ab.alt=[]);const i=num(e.dataset.i);t[i]=t[i]===e.dataset.k?'':e.dataset.k;save(c)},
+ crAncB(e){const c=cur(),t=c.cr.ab.anc||(c.cr.ab.anc=[]);const i=num(e.dataset.i);t[i]=t[i]===e.dataset.k?'':e.dataset.k;save(c)},
+ crBgB(e){const c=cur(),t=c.cr.ab.bg||(c.cr.ab.bg=[]);const i=num(e.dataset.i);t[i]=t[i]===e.dataset.k?'':e.dataset.k;save(c)},
+ crKey(e){const c=cur();c.cr.key=e.dataset.k;save(c)},
+ crFree(e){const c=cur(),f=c.cr.ab.free,a=e.dataset.k,i=f.indexOf(a);if(i>=0)f.splice(i,1);else if(f.length<4)f.push(a);else return toast('Four chosen. Tap one to remove it first.');save(c)},
+ crSkill(e){const c=cur(),s=c.cr.skills,k=e.dataset.k,i=s.indexOf(k);if(i>=0)s.splice(i,1);else s.push(k);save(c)},
+ crTrad(e){const c=cur();c.cr.trad=e.dataset.k;c.cr.spells=[];save(c)},
+ crSpellPick(e){S.ov={spick:e.dataset.k};S.sq=''},
+ crSpellAdd(e){const c=cur();if(!c.cr.spells.includes(e.dataset.id))c.cr.spells.push(e.dataset.id);save(c);toast(cE(e.dataset.id).n+' added')},
+ crSpellRm(e){const c=cur();c.cr.spells=c.cr.spells.filter(x=>x!==e.dataset.id);save(c)},
+ crGearPick(e){S.ov={gpick:e.dataset.k};S.gq=''},
+ crGearSet(e){const c=cur(),g=c.cr.gear,k=S.ov.gpick;if(k==='weapon')g.weapons.push(e.dataset.id);else g[k]=e.dataset.id;S.ov=null;save(c)},
+ crGearRm(e){const c=cur();c.cr.gear[e.dataset.k]='';save(c)},
+ crWeapRm(e){const c=cur(),w=c.cr.gear.weapons,i=w.indexOf(e.dataset.id);if(i>=0)w.splice(i,1);save(c)},
+ crPack(){const c=cur();c.cr.gear.pack=!c.cr.gear.pack;save(c)},
+ crDone(){const c=cur();const n=$('#crName');if(n)c.cr.name=n.value;const b=buildChar(c);const todo=crTodo(c).filter(x=>x!=='Free boosts'||true);delete b.draft;delete b.cr;if(todo.length)b.lvlTodo=todo;S.chars[b.id]=b;save(b,true);S.cur=b.id;S.view='char';S.tab='play';S.stab='skills';scrollTo(0,0);toast(b.name+' is ready!')},
+ crDiscard(e){S.ov={discard:e.dataset.id}},
+ crDiscardYes(){const id=S.ov.discard;S.ov=null;remove(id);toast('Discarded')},
  lvOpen(){const c=cur();if(!c)return;if(!c.lvl&&c.level>=20)return toast('Level 20 is the highest level');if(!c.lvl){lvInit(c);save(c)}S.view='lvl';scrollTo(0,0)},
  lvClose(){S.view='char';S.tab='sheet';const c=cur();if(c&&c.lvl)toast('Progress kept. Continue any time from the Sheet.')},
  lvGo(e){const c=cur();c.lvl.step=num(e.dataset.i);save(c);scrollTo(0,0)},
  lvPick(e){S.ov={pick:e.dataset.s};S.pq=''},
- lvChoose(e){const c=cur();c.lvl.picks[e.dataset.s]=e.dataset.id;S.ov=null;save(c)},
+ lvChoose(e){const c=cur();if(c.lvl)c.lvl.picks[e.dataset.s]=e.dataset.id;else if(c.cr)c.cr.picks[e.dataset.s]=e.dataset.id;S.ov=null;save(c)},
  lvProfOff(e){const c=cur();delete c.lvl.prof[e.dataset.k];save(c)},
  lvProfAdd(){const c=cur(),k=$('#lvPK').value,r=num($('#lvPR').value);if(r<=profGet(c,k))return toast('That is not higher than now');c.lvl.prof=c.lvl.prof||{};c.lvl.prof[k]=r;S.lvMore=false;save(c)},
  lvSki(e){const c=cur(),k=e.dataset.k;c.lvl.ski=c.lvl.ski===k?'':k;save(c)},
@@ -1203,7 +1398,11 @@ document.addEventListener('input',e=>{
  const t=e.target;
  if(t.dataset.ui==='amount'){S.amount=Math.max(0,num(t.value));const b=document.querySelector('[data-a="block"]');if(b){const c=cur();b.textContent='Block: each takes '+Math.max(0,S.amount-c.shield.hard)}}
  if(t.dataset.ui==='rq'){S.rq=t.value;const l=$('#rlist');if(l)l.innerHTML=libResults(cur())}
- if(t.dataset.ui==='pq'){S.pq=t.value;const c=cur(),l=$('#pqlist');if(l&&c&&c.lvl)l.innerHTML=pickRows(c,featCands(c,S.ov.pick,c.lvl.to,S.pq),S.ov.pick)}
+ if(t.dataset.ui==='pq'){S.pq=t.value;const c=cur(),l=$('#pqlist'),X=c&&pickCtx(c);if(l&&X)l.innerHTML=pickRows(X.base,featCands(X.base,S.ov.pick,X.to,S.pq),S.ov.pick)}
+ if(t.dataset.ui==='crq'){S.crq=t.value;const c=cur(),l=$('#crlist');if(l&&c&&c.cr)l.innerHTML=crListRows(c)}
+ if(t.dataset.ui==='gq'){S.gq=t.value;const c=cur(),l=$('#gqlist');if(l&&c&&c.cr)l.innerHTML=gearRows(c)}
+ if(t.dataset.ui==='sq'){S.sq=t.value;const c=cur(),l=$('#sqlist');if(l&&c&&c.cr)l.innerHTML=spellRows(c)}
+ if(t.dataset.ui==='crName'){const c=cur();if(c&&c.cr){c.cr.name=t.value;save(c)}}
  if(t.dataset.ui==='lmin'||t.dataset.ui==='lmax'){S.lf[t.dataset.ui]=t.value.trim();saveLF();const l=$('#rlist');if(l)l.innerHTML=libResults(cur())}
  if(t.dataset.ui==='ovq'){S.ovq=t.value;const q=S.ovq.trim().toLowerCase();$('#ovlist').innerHTML=ovList(Object.keys(CONDS).filter(k=>!q||k.includes(q)))}
  if(t.dataset.f&&t.tagName==='TEXTAREA'){const c=cur();setPath(c,t.dataset.f,t.value);save(c)}
@@ -1211,6 +1410,7 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
  const t=e.target;
  if(t.id==='pbFile'&&t.files[0]){t.files[0].text().then(x=>{$('#pbText').value=x;A.doImport();render(true)});return}
+ if(t.dataset.ui==='crSlots'){const c=cur();if(c&&c.cr){c.cr.slots1=Math.max(0,num(t.value));save(c)}return}
  if(t.dataset.ui==='lvSlot'){const c=cur();if(c&&c.lvl){c.lvl.slots[t.dataset.r]=Math.max(0,num(t.value));save(c)}return}
  if(t.id==='pbFile2'&&t.files[0]){t.files[0].text().then(x=>{$('#pbText2').value=x});return}
  if(t.dataset.ui==='lr'){S.lf.r=t.value;saveLF();render(true);return}

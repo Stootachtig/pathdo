@@ -307,9 +307,11 @@ for d in load('equipment'):
     meta = [('Price', price(s.get('price'))), ('Bulk', e['b']), ('Usage', usage if usage != 'other' else '')]
     if t == 'weapon':
         dm = s.get('damage') or {}
+        e['w'] = {'die': dm.get('die') or 'd4', 'dice': dm.get('dice') or 1, 'dt': dm.get('damageType') or '', 'cat': s.get('category') or 'simple', 'range': s.get('range') or 0}
         meta += [('Damage', f"{dm.get('dice', 1)}{dm.get('die', '')} {dm.get('damageType', '')}".strip() if dm.get('die') else ''), ('Category', (s.get('category') or '').title()), ('Group', (s.get('group') or '').title()),
                  ('Range', f"{s['range']} ft" if s.get('range') else ''), ('Reload', (s.get('reload') or {}).get('value') if s.get('range') else '')]
     if t == 'armor':
+        e['ar'] = {'ac': s.get('acBonus', 0), 'dex': s.get('dexCap', 99) if s.get('dexCap') is not None else 99, 'check': s.get('checkPenalty', 0) or 0, 'spd': s.get('speedPenalty', 0) or 0, 'str': s.get('strength', 0) or 0, 'cat': s.get('category') or 'light'}
         meta += [('AC bonus', f"+{s.get('acBonus', 0)}"), ('Dex cap', s.get('dexCap')), ('Check penalty', s.get('checkPenalty')), ('Speed penalty', f"{s.get('speedPenalty')} ft" if s.get('speedPenalty') else ''),
                  ('Strength', f"+{s['strength']}" if s.get('strength') else ''), ('Category', (s.get('category') or '').title())]
     if t == 'shield':
@@ -348,17 +350,30 @@ for pack, kind, pre in [('ancestries', 'ancestry', 'an'), ('heritages', 'heritag
         e = base(d, kind, pre)
         e['d'] = clean(s['description']['value'])
         e['a'] = action_code(s)
+        def boosts(x):
+            return [sorted(v.get('value') or []) for k, v in sorted((x or {}).items()) if (v.get('value') or [])]
         if kind == 'ancestry':
+            e['anc'] = {'hp': s.get('hp'), 'speed': s.get('speed'), 'size': s.get('size'), 'b': boosts(s.get('boosts')), 'f': [x for v in (s.get('flaws') or {}).values() for x in (v.get('value') or [])],
+                        'lang': (s.get('languages') or {}).get('value') or [], 'addl': (s.get('additionalLanguages') or {}).get('count') or 0}
             add_meta(e, [('Hit Points', s.get('hp')), ('Size', ', '.join(s.get('size', [])) if isinstance(s.get('size'), list) else s.get('size')), ('Speed', f"{s.get('speed')} ft" if s.get('speed') else '')])
         if kind == 'class':
             add_meta(e, [('Hit Points', f"{s.get('hp')} + Con per level" if s.get('hp') else '')])
             lv = lambda k: (s.get(k) or {}).get('value') or []
+            ts = s.get('trainedSkills') or {}
+            e['start'] = {'att': s.get('attacks') or {}, 'def': s.get('defenses') or {}, 'sav': s.get('savingThrows') or {}, 'per': s.get('perception') or 0,
+                          'sk': ts.get('value') or [], 'add': ts.get('additional') or 0, 'cast': s.get('spellcasting') or 0}
+            e['start']['att'] = {k: v for k, v in e['start']['att'].items() if isinstance(v, int)}
             e['prog'] = {'hp': s.get('hp'), 'key': (s.get('keyAbility') or {}).get('value') or [],
                          'anc': lv('ancestryFeatLevels'), 'cls': lv('classFeatLevels'), 'gen': lv('generalFeatLevels'),
                          'skf': lv('skillFeatLevels'), 'ski': lv('skillIncreaseLevels'),
                          'ft': sorted([[it.get('level', 1), it.get('name', '')] for it in (s.get('items') or {}).values() if it.get('name')])}
-        if kind == 'heritage' and (s.get('ancestry') or {}).get('name'):
-            add_meta(e, [('Ancestry', s['ancestry']['name'])])
+        if kind == 'heritage':
+            e['her'] = (s.get('ancestry') or {}).get('name') or '*'
+            if (s.get('ancestry') or {}).get('name'):
+                add_meta(e, [('Ancestry', s['ancestry']['name'])])
+        if kind == 'background':
+            ts = s.get('trainedSkills') or {}
+            e['bg'] = {'b': boosts(s.get('boosts')), 'sk': ts.get('value') or [], 'lore': ts.get('lore') or [], 'feat': [it.get('name') for it in (s.get('items') or {}).values() if it.get('name')]}
         lib['options'].append(e)
 
 for k, v in lib.items():
