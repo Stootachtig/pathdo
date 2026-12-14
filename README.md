@@ -13,7 +13,6 @@ mkdir path-doer && cd path-doer
 curl -O https://raw.githubusercontent.com/Stootachtig/pathdo/main/docker-compose.yml
 curl -o .env https://raw.githubusercontent.com/Stootachtig/pathdo/main/.env.example
 nano .env                      # set POSTGRES_PASSWORD and INVITE_CODE
-docker login ghcr.io           # only while the package is private, see below
 docker compose up -d
 ```
 
@@ -63,8 +62,9 @@ docker compose exec app node server/admin.js delete-user <username>
 
 Images are published to `ghcr.io/stootachtig/pathdo` (amd64 and arm64).
 
-- **Private package (default):** create a GitHub personal access token (classic) with only the `read:packages` scope (GitHub › Settings › Developer settings › Personal access tokens), then on the server: `echo <token> | docker login ghcr.io -u <github-username> --password-stdin`.
-- **Public package:** GitHub › your profile › Packages › pathdo › Package settings › Change visibility. Then no login is needed.
+The package is currently **public**, so `docker compose pull` works without logging in.
+
+If you make it private (GitHub › your profile › Packages › pathdo › Package settings › Change visibility), the server needs read access: create a GitHub personal access token (classic) with only the `read:packages` scope (GitHub › Settings › Developer settings › Personal access tokens), then on the server run `echo <token> | docker login ghcr.io -u <github-username> --password-stdin`.
 
 ## How it's built
 
