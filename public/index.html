@@ -89,6 +89,8 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}
 .trait{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;background:#3A2A14;color:#F3C482;border-radius:6px;padding:3px 7px;flex:none}
 .meta{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px;background:var(--card2);border-radius:12px;padding:10px 12px}.meta .mk{color:var(--mute);font-weight:600}
 .desc{font-size:15px;line-height:1.55;color:#D5D8DE}.desc p{margin:0 0 10px}.desc ul{margin:0 0 10px;padding-left:20px}.desc hr{border:0;border-top:1px solid var(--line);margin:10px 0}.desc strong{color:var(--ink)}
+.todo{display:flex;align-items:center;gap:10px;min-height:44px;border-top:1px solid #4A3A1C;padding-top:6px}
+.tick{width:28px;height:28px;border-radius:8px;border:2px solid var(--gold);flex:none}.tick:hover{background:#3A311C}
 .banner{display:flex;gap:10px;align-items:center;background:var(--gold-bg);border:1px solid #5A4520;border-radius:14px;padding:12px 14px}
 .chk{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
 .sk2{display:flex;align-items:center;gap:10px;min-height:46px;padding:0 12px;border-radius:10px;background:var(--card2);width:100%}
@@ -316,6 +318,7 @@ function fix(c){ // fill missing fields from blank, for older or imported data
  const b=blank();
  for(const k in b){ if(c[k]===undefined||c[k]===null&&k!=='hp') c[k]=b[k]; else if(b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k])) c[k]=Object.assign({},b[k],c[k]); }
  c.prof.skills=c.prof.skills||{};
+ migrateTodo(c);
  if(!Array.isArray(c.sections)||!c.sections.length)c.sections=[{id:'gear',name:'Gear'}];
  if(!Array.isArray(c.stores)||!c.stores.length)c.stores=defaultStores();
  c.ui=Object.assign({fold:{},gearOpen:false},c.ui||{});c.ui.fold=c.ui.fold||{};
@@ -705,7 +708,7 @@ function vSheet(c,s){
  const st=S.stab;
  let ban='';
  if(c.lvl)ban+=`<div class="banner"><div style="flex:1"><b>Level-up to ${c.lvl.to} in progress</b><div class="mute" style="font-size:13px">Pick up where you left off.</div></div><button class="btn gold sm" data-a="lvOpen">Continue</button></div>`;
- else if(c.lvlTodo&&c.lvlTodo.length)ban+=`<div class="banner"><div style="flex:1"><b>Level-up to finish</b><div class="mute" style="font-size:13px">${esc(c.lvlTodo.join(' · '))}</div></div><div style="display:flex;flex-direction:column;gap:6px"><button class="btn line sm" data-a="tab" data-v="rules" data-lk="feat">Library</button><button class="btn line sm" data-a="lvTodoDone">Done</button></div></div>`;
+ else if(c.todo&&c.todo.length){const kinds=new Set(c.todo.map(x=>x.kind));ban+=`<div class="banner" style="flex-direction:column;align-items:stretch;gap:6px"><b>${kinds.size>1?'To finish':kinds.has('create')?'Finish your character':'Finish level-up'}</b>${c.todo.map(x=>`<div class="todo"><button class="tick" data-a="todoTick" data-id="${esc(x.id)}" aria-label="Mark done: ${esc(x.t)}"></button><span style="flex:1">${esc(x.t)}</span>${x.go?`<button class="btn line sm" data-a="todoGo" data-id="${esc(x.id)}">${TODO_GO[x.go]||'Go'}</button>`:''}</div>`).join('')}</div>`}
  if(c.lvlUndo&&!c.lvl)ban+=`<div class="row mute" style="font-size:13px;justify-content:space-between;padding:0 4px"><span>${c.lvlUndo.kind==='pb'?'Updated from Pathbuilder':'Levelled up to '+c.level}</span><button class="btn line sm" data-a="lvUndoAsk">Undo</button></div>`;
  const tabs=[['skills','Skills'],['feats','Feats'],['gear','Gear']].concat(c.spell.on?[['spells','Spells']]:[]).concat([['notes','Notes']]);
  let h=ban+`<section class="attrs">${ATTRS.map(k=>`<div><div class="mute" style="font-size:11px;font-weight:600">${ANAME[k]}</div><b style="font-size:19px">${sg(c.attrs[k])}</b>${c.partial&&c.partial[k]?'<div style="font-size:10px;color:var(--gold)">+½</div>':''}</div>`).join('')}</section>
@@ -940,6 +943,7 @@ function applyLvl(c0){
  delete c.lvl;return c;
 }
 function lvTodo(c){const L=c.lvl,p=lvPlan(c,L.to),t=[];for(const sl of p.slots)if(!L.picks[sl])t.push(SLOTN[sl]);if(p.ski&&!L.ski)t.push('Skill increase');if(p.boosts&&L.boosts.length<4)t.push((4-L.boosts.length)+' attribute boost'+(4-L.boosts.length>1?'s':''));return t}
+function lvTodoItems(c){const L=c.lvl;return lvTodo(c).map(t=>todoItem('Level '+L.to+': '+(/feat/i.test(t)?'choose a '+t.toLowerCase():/Skill increase/.test(t)?'raise one skill (Edit › Skills)':'add '+t+' (Edit › Attributes)'),'lvl',/feat/i.test(t)?'feat':'edit'))}
 const stripSnap=c=>{const x=clone(c);delete x.lvlUndo;delete x.lvl;delete x.lvlTodo;return x};
 function lvButton(c){if(c.lvl)return `<button class="btn gold sm" data-a="lvOpen">Continue level-up</button>`;if(c.level>=20)return '';return `<button class="btn gold sm" data-a="lvOpen">Level up</button>`}
 function vLevel(c){
@@ -1024,6 +1028,20 @@ function mergePB(c,text){
  if(!n.languages)n.languages=c.languages;
  return n;
 }
+
+/* ---------- to-do checklist (after creating or levelling up) ---------- */
+const TODO_GO={feat:'Feats',spell:'Spells',edit:'Edit',notes:'Notes',skills:'Edit'};
+function todoItem(t,kind,go){return {id:uid(),t,kind,go}}
+function todoGoFor(label){if(/feat/i.test(label))return 'feat';if(/tradition/i.test(label))return 'edit';return 'edit'}
+function createTodos(c,b){
+ const cr=c.cr,K=cE(cr.cls),A=cE(cr.anc),out=crTodo(c).map(t=>todoItem(t==='Free boosts'?'Choose your free attribute boosts':t==='Ancestry boosts'||t==='Background boosts'?'Choose your '+t.toLowerCase():/^Skills/.test(t)?'Choose trained skills: '+t.replace(/^Skills /,''):t==='An attribute above +4'?'Fix an attribute above +4':'Choose: '+t,'create',todoGoFor(t)));
+ if(K&&K.start&&K.start.cast)out.push(todoItem('Check your number of cantrips and rank 1 spells against your class','create','spell'));
+ if(K)out.push(todoItem('Check your class for extra trained skills (from your deity, muse, bloodline, racket or similar, or a choice such as Acrobatics or Athletics)','create','edit'));
+ const int=b.attrs.int+((A&&A.anc&&A.anc.addl)||0);
+ if(int>0)out.push(todoItem('Pick '+int+' extra language'+(int>1?'s':'')+' (from Intelligence'+(A&&A.anc&&A.anc.addl?' and your ancestry':'')+')','create','notes'));
+ return out;
+}
+function migrateTodo(c){if(Array.isArray(c.lvlTodo)&&c.lvlTodo.length){c.todo=(c.todo||[]).concat(c.lvlTodo.map(t=>todoItem(t,'lvl',todoGoFor(t))))}delete c.lvlTodo;if(!Array.isArray(c.todo))c.todo=[]}
 
 /* ---------- level 1 character creator ---------- */
 const TRAD={wizard:'arcane',cleric:'divine',druid:'primal',bard:'occult',oracle:'divine',psychic:'occult',magus:'arcane',animist:'divine',necromancer:'occult'};
@@ -1314,7 +1332,7 @@ const A={
  crGearRm(e){const c=cur();c.cr.gear[e.dataset.k]='';save(c)},
  crWeapRm(e){const c=cur(),w=c.cr.gear.weapons,i=w.indexOf(e.dataset.id);if(i>=0)w.splice(i,1);save(c)},
  crPack(){const c=cur();c.cr.gear.pack=!c.cr.gear.pack;save(c)},
- crDone(){const c=cur();const n=$('#crName');if(n)c.cr.name=n.value;const b=buildChar(c);const todo=crTodo(c).filter(x=>x!=='Free boosts'||true);delete b.draft;delete b.cr;if(todo.length)b.lvlTodo=todo;S.chars[b.id]=b;save(b,true);S.cur=b.id;S.view='char';S.tab='play';S.stab='skills';scrollTo(0,0);toast(b.name+' is ready!')},
+ crDone(){const c=cur();const n=$('#crName');if(n)c.cr.name=n.value;const b=buildChar(c);b.todo=createTodos(c,b);delete b.draft;delete b.cr;delete b.lvlTodo;S.chars[b.id]=b;save(b,true);S.cur=b.id;S.view='char';S.tab='play';S.stab='skills';scrollTo(0,0);toast(b.name+' is ready!')},
  crDiscard(e){S.ov={discard:e.dataset.id}},
  crDiscardYes(){const id=S.ov.discard;S.ov=null;remove(id);toast('Discarded')},
  lvOpen(){const c=cur();if(!c)return;if(!c.lvl&&c.level>=20)return toast('Level 20 is the highest level');if(!c.lvl){lvInit(c);save(c)}S.view='lvl';scrollTo(0,0)},
@@ -1326,13 +1344,20 @@ const A={
  lvProfAdd(){const c=cur(),k=$('#lvPK').value,r=num($('#lvPR').value);if(r<=profGet(c,k))return toast('That is not higher than now');c.lvl.prof=c.lvl.prof||{};c.lvl.prof[k]=r;S.lvMore=false;save(c)},
  lvSki(e){const c=cur(),k=e.dataset.k;c.lvl.ski=c.lvl.ski===k?'':k;save(c)},
  lvBoost(e){const c=cur(),a=e.dataset.k,b=c.lvl.boosts;const i=b.indexOf(a);if(i>=0)b.splice(i,1);else if(b.length<4)b.push(a);else return toast('Four boosts chosen. Tap one to remove it first.');save(c)},
- lvDone(){const c=cur();const todo=lvTodo(c),prev=stripSnap(c),n=applyLvl(c);n.lvlUndo={kind:'lvl',snap:prev};if(todo.length)n.lvlTodo=todo;else delete n.lvlTodo;S.chars[n.id]=n;save(n,true);S.view='char';S.tab='sheet';S.stab='skills';scrollTo(0,0);toast(n.name+' is now level '+n.level+'!')},
- lvTodoDone(){const c=cur();delete c.lvlTodo;save(c)},
+ lvDone(){const c=cur();const todo=lvTodo(c),prev=stripSnap(c),n=applyLvl(c);n.lvlUndo={kind:'lvl',snap:prev};n.todo=(c.todo||[]).filter(x=>x.kind!=='lvl').concat(lvTodoItems(c));delete n.lvlTodo;S.chars[n.id]=n;save(n,true);S.view='char';S.tab='sheet';S.stab='skills';scrollTo(0,0);toast(n.name+' is now level '+n.level+'!')},
+ lvTodoDone(){const c=cur();c.todo=[];save(c)},
+ todoTick(e){const c=cur(),i=c.todo.findIndex(x=>x.id===e.dataset.id);if(i<0)return;const [x]=c.todo.splice(i,1);S.lastTick={id:c.id,x,i};save(c);toast('Done: '+x.t.slice(0,40)+(x.t.length>40?'…':''))},
+ todoGo(e){const c=cur(),x=c.todo.find(y=>y.id===e.dataset.id);if(!x)return;
+  if(x.go==='feat'){S.tab='rules';S.lf.k='feat';saveLF();S.view='char'}
+  else if(x.go==='spell'){if(c.spell.on){S.tab='sheet';S.stab='spells'}else{S.tab='rules';S.lf.k='spell';saveLF()}S.view='char'}
+  else if(x.go==='notes'){S.tab='sheet';S.stab='notes';S.view='char'}
+  else{S.draft=clone(c);S.view='edit';S.confirmDel=false}
+  scrollTo(0,0)},
  lvUndoAsk(){S.ov='lvUndoAsk'},
- lvUndo(){const c=cur();if(!c.lvlUndo)return;const live=['hp','temp','conds','effects','combat','items','sections','stores','money','notes','languages','ui','favs','hero'];const r=clone(c.lvlUndo.snap);for(const k of live)r[k]=clone(c[k]);const mx=maxHP(r,0);if(r.hp!=null)r.hp=Math.min(r.hp,mx);r.id=c.id;S.chars[c.id]=r;S.ov=null;save(r,true);toast('Undone')},
+ lvUndo(){const c=cur();if(!c.lvlUndo)return;c.todo=(c.todo||[]).filter(x=>x.kind!=='lvl');const live=['hp','temp','conds','effects','combat','items','sections','stores','money','notes','languages','ui','favs','hero'];const r=clone(c.lvlUndo.snap);for(const k of live)r[k]=clone(c[k]);const mx=maxHP(r,0);if(r.hp!=null)r.hp=Math.min(r.hp,mx);r.id=c.id;S.chars[c.id]=r;S.ov=null;save(r,true);toast('Undone')},
  pbUpdate(){S.view='pbUpdate';S.pbErr=''},
  lvBackFromPb(){const c=cur();S.view=c&&c.lvl?'lvl':'char';S.pbErr=''},
- pbApply(){const c=cur();try{const prev=stripSnap(c),n=mergePB(c,$('#pbText2').value);n.lvlUndo={kind:'pb',snap:prev};delete n.lvl;delete n.lvlTodo;S.chars[c.id]=n;save(n,true);S.view='char';S.tab='sheet';S.pbErr='';toast(n.name+' updated from Pathbuilder')}catch(err){S.pbErr=err.message}},
+ pbApply(){const c=cur();try{const prev=stripSnap(c),n=mergePB(c,$('#pbText2').value);n.lvlUndo={kind:'pb',snap:prev};delete n.lvl;delete n.lvlTodo;n.todo=(c.todo||[]).filter(x=>x.kind!=='lvl');S.chars[c.id]=n;save(n,true);S.view='char';S.tab='sheet';S.pbErr='';toast(n.name+' updated from Pathbuilder')}catch(err){S.pbErr=err.message}},
  export(){S.ov='export'},
  async copyExport(){try{await navigator.clipboard.writeText(exportText());toast('Copied')}catch(e){const t=$('#expText');if(t){t.focus();t.select()}toast('Select the text and copy it')}},
  loginMode(e){S.loginMode=e.dataset.v;S.loginMsg=''},

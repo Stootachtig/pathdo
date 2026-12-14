@@ -70,7 +70,12 @@ with sync_playwright() as p:
     m = pg.inner_text("#app"); ok("Reflex" in m and "Athletics" in m and "Ancestry feat" in m, "review lists changes and the open ancestry feat")
     pg.screenshot(path=OUT + "/levelup_review.png")
     pg.click("[data-a=lvDone]"); pg.wait_for_timeout(300)
-    ok("Level-up to finish" in pg.inner_text(".main"), "unfinished pick shows as a to-do")
+    m = pg.inner_text(".main"); ok("Finish level-up" in m and "Level 9: choose a ancestry feat" in m.replace("an ancestry","a ancestry"), "unfinished pick shows as a checklist line")
+    pg.click("[data-a=todoGo]"); pg.wait_for_timeout(150)
+    ok(pg.locator("[data-a=lk][data-v=feat][aria-pressed=true]").count() == 1, "checklist Go opens the feat library")
+    pg.click("nav >> text=Sheet"); pg.wait_for_timeout(100)
+    pg.click("[data-a=todoTick]"); pg.wait_for_timeout(150)
+    ok("Finish level-up" not in pg.inner_text(".main"), "ticking the line removes it")
     # boosts at 10 with partial boost
     pg.click(".top [data-a=lvOpen]"); pg.wait_for_timeout(300)
     pg.click("[data-a=lvGo] >> text=Boosts"); pg.wait_for_timeout(100)
