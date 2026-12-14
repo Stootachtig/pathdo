@@ -25,7 +25,7 @@ jobs:
       - name: Fetch the dataset (only the parts we use)
         run: |
           git clone --depth 1 --filter=blob:none --sparse https://github.com/foundryvtt/pf2e.git pf2
-          git -C pf2 sparse-checkout set packs/pf2e/spells packs/pf2e/conditions packs/pf2e/feats packs/pf2e/equipment packs/pf2e/actions packs/pf2e/ancestries packs/pf2e/heritages packs/pf2e/backgrounds packs/pf2e/class-features packs/pf2e/spell-effects packs/pf2e/classes
+          git -C pf2 sparse-checkout set packs/pf2e/spells packs/pf2e/conditions packs/pf2e/feats packs/pf2e/equipment packs/pf2e/actions packs/pf2e/ancestries packs/pf2e/heritages packs/pf2e/backgrounds packs/pf2e/class-features packs/pf2e/spell-effects packs/pf2e/classes static/lang
 
       - name: Build the library
         run: |

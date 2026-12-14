@@ -222,7 +222,7 @@ Rebuild by hand:
 
 ```bash
 git clone --depth 1 --filter=blob:none --sparse https://github.com/foundryvtt/pf2e.git pf2
-git -C pf2 sparse-checkout set packs/pf2e/{spells,conditions,feats,equipment,actions,ancestries,heritages,backgrounds,class-features,spell-effects,classes}
+git -C pf2 sparse-checkout set packs/pf2e/{spells,conditions,feats,equipment,actions,ancestries,heritages,backgrounds,class-features,spell-effects,classes} static/lang
 python3 scripts/buildlib.py pf2/packs/pf2e public/lib
 python3 scripts/rules_cards.py public/lib
 ```
@@ -262,6 +262,7 @@ pip install playwright && python -m playwright install chromium
 | `test_gear.py` | Gear sections, storage spots and Bulk, pinned gear, migration of old data |
 | `test_library.py` | Library search (including typos), filters, cards, adding to the character, applying effects, Pathbuilder enrichment, the device-only fallback |
 | `test_creator.py` | Level 1 character creator: ancestry/heritage/background/class pickers, boosts and flaws, skills count, background feat, spells, gear with money, drafts across reloads, review numbers |
+| `test_spells.py` | Per-class spell counts (repertoire, spellbook, familiar, dirge, prepared casters), spells-per-day tables, new spells during level-up and the checklist line for unpicked spells |
 | `test_levelup.py` | Level-up guide: plan per class, HP, feat pickers, proficiency suggestions, skill increase, partial boosts, drafts, to-dos, undo, update from Pathbuilder |
 | `test_server.py` | The real container stack: accounts, invite code, sync between two browsers, export and import, user isolation, restart persistence, admin CLI |
 

@@ -98,10 +98,28 @@ def tmpl_repl(m):
     p = dict(x.split(':', 1) if ':' in x else ('type', x) for x in m.group(1).split('|'))
     return f"{p.get('distance', '')}-foot {p.get('type', '')}".strip('-')
 
+# Shared texts that features point to with @Localize[...] live in the dataset's language files.
+LANG = {}
+for _fn in ('en.json', 're-en.json'):
+    _p = os.path.join(SRC, '..', '..', 'static', 'lang', _fn)
+    if os.path.exists(_p):
+        def _flat(x, pre=''):
+            if isinstance(x, dict):
+                for k, v in x.items():
+                    _flat(v, pre + '.' + k if pre else k)
+            elif isinstance(x, str):
+                LANG[pre] = x
+        _flat(json.load(open(_p, encoding='utf-8')))
+
+def localize(t, depth=0):
+    if depth > 3 or '@Localize' not in t:
+        return t
+    return localize(re.sub(r'@Localize\[([^\]]+)\]', lambda m: LANG.get(m.group(1), ''), t), depth + 1)
+
 def clean(h, fxnames=None):
     if not h:
         return ''
-    t = h
+    t = localize(h)
     # effect links get their own paragraph in Foundry; note them and drop them
     def uuid_repl(m):
         target, label = m.group(1), m.group(2)

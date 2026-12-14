@@ -69,6 +69,8 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}
 .hpnum{font-size:46px;font-weight:700;line-height:1}
 .shbox{width:124px;flex:none;background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:6px}
 .dmg{flex:1;height:48px;border-radius:12px;border:1px solid #5A2E2C;background:#2B1C1C;color:var(--red);font-weight:600}
+.cnt{display:block;font-size:14px;font-weight:600;margin-top:2px}
+[data-a=crSpellPick],[data-a=lvSpellPick]{flex:none;white-space:nowrap}
 .heal{flex:1;height:48px;border-radius:12px;border:1px solid #23503A;background:#17271F;color:var(--green);font-weight:600}
 .amt{width:86px;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:12px;background:var(--card2);border:1px solid var(--line);height:48px}
 .amt input{width:70px;background:transparent;border:0;text-align:center;font-size:20px;font-weight:700;outline:none;padding:0}
@@ -882,7 +884,40 @@ const starBtn=(on,a,attrs,label)=>`<button class="star" data-a="${a}" ${attrs} a
 const ovList=ks=>ks.map(k=>`<div class="item" style="padding:6px 6px 6px 14px"><button style="flex:1;text-align:left;padding:6px 0" data-a="applyCond" data-k="${esc(k)}"><b>${esc(cap(k))}</b><div class="mute" style="font-size:12px">${esc(CONDS[k].t.slice(0,90))}${CONDS[k].t.length>90?'…':''}</div></button>${starBtn(isFavC(k),'starCond',`data-k="${esc(k)}"`,cap(k))}</div>`).join('')||'<div class="mute">Nothing found.</div>';
 
 /* ---------- level-up guide ---------- */
-const FULL_CASTERS={sorcerer:4,bard:3,cleric:3,druid:3,witch:3,oracle:3,wizard:3};
+/* How each spellcasting class gets its spells, from the class's own rules text.
+   list: rep = repertoire (spontaneous), book/familiar/dirge = a personal list you prepare from, prep = prepare from the whole tradition.
+   c/s = cantrips and rank 1 spells in that list at level 1, pc = cantrips prepared each day,
+   cx/sx = extra cantrips/spells a class option adds on top, grow = spells added to the list per level,
+   tab = spells per day table: full 2-3, big 3-4, small 1-2, animist (own + apparition) */
+const CASTER={
+ bard:{list:'rep',c:5,s:2,tab:'full'},
+ oracle:{list:'rep',c:5,s:3,tab:'big'},
+ sorcerer:{list:'rep',c:4,s:2,cx:1,sx:1,tab:'big',todo:'Add the cantrip and rank 1 spell from your bloodline to your repertoire',info:'Your bloodline adds 1 more cantrip and 1 more rank 1 spell.',rankNote:r=>`New spell rank: your bloodline also adds its rank ${r} spell.`},
+ psychic:{list:'rep',c:3,s:1,cx:3,tab:'small',todo:'Add the 3 psi cantrips from your conscious mind',info:'Your conscious mind adds 3 psi cantrips.'},
+ summoner:{list:'rep',c:5,s:1,tab:'small',ten:0,info:'Your eidolon decides your tradition.'},
+ cleric:{list:'prep',pc:5,tab:'full',info:'Divine Font gives you 4 extra slots of your highest rank for heal or harm only (5 from level 5, 6 from level 15).'},
+ druid:{list:'prep',pc:5,tab:'full'},
+ animist:{list:'prep',pc:2,ps:1,cx:2,sx:1,tab:'animist',todo:'Add the spells your apparitions give you (2 cantrips and 1 rank 1 spell)',info:'Your attuned apparitions add 2 cantrips and 1 rank 1 spell you can cast. The slots below include your apparition slot.'},
+ wizard:{list:'book',c:10,s:5,pc:5,sx:2,grow:2,tab:'full',todo:'Add the 2 rank 1 spells from your arcane school\'s curriculum to your spellbook',info:'Your arcane school adds 2 rank 1 curriculum spells, and you prepare 1 extra curriculum cantrip and spell each day.',rankNote:r=>`New spell rank: also add 1 rank ${r} spell from your school's curriculum.`},
+ witch:{list:'familiar',c:10,s:5,pc:5,sx:1,grow:2,tab:'full',todo:'Add the spell from your patron\'s first lesson to your familiar\'s spells',info:'Your patron\'s first lesson adds 1 more spell.'},
+ magus:{list:'book',c:8,s:5,pc:5,grow:2,tab:'small',ten:0},
+ necromancer:{list:'dirge',c:8,s:5,pc:5,grow:2,tab:'small',must:['Harm'],info:'One of your 5 rank 1 spells must be Harm.'},
+};
+const LISTN={rep:'repertoire',book:'spellbook',familiar:'familiar',dirge:'dirge',prep:''};
+const LISTIN={rep:'in your repertoire',book:'in your spellbook',familiar:'your familiar knows',dirge:'in your dirge'};
+const casterOf=cls=>CASTER[norm(cls||'')]||null;
+function slotTable(cls,L){const C=casterOf(cls);if(!C)return null;const o={},top=Math.min(9,Math.ceil(L/2));
+ for(let r=1;r<=9;r++){const g=2*r-1,first=L===g;let n=0;
+  if(L>=g)n=C.tab==='full'?(first?2:3):C.tab==='big'?(first?3:4):C.tab==='small'?(first?1:2):(first?1:2)+((L>=10&&r<=top-2)?2:1);
+  o[r]=n}
+ o[10]=L>=19&&C.ten!==0?1:0;return o}
+function maxRank(cls,L){const t=slotTable(cls,L);if(!t)return Math.min(10,Math.ceil(L/2));let m=0;for(let r=1;r<=10;r++)if(t[r])m=r;return m}
+/* what a level-up adds to a personal spell list */
+function learnPlan(c,to){const C=casterOf(c.cls);if(!C||C.list==='prep')return null;const a=slotTable(c.cls,to-1),b=slotTable(c.cls,to);
+ const newRank=maxRank(c.cls,to)>maxRank(c.cls,to-1)&&maxRank(c.cls,to)<10?maxRank(c.cls,to):0;
+ if(C.list==='rep'){const per={};let n=0;for(let r=1;r<=9;r++){const d=Math.max(0,b[r]-a[r]);if(d){per[r]=d;n+=d}}return {C,n,per,ranks:Object.keys(per).map(Number),newRank}}
+ const ranks=[];for(let r=1;r<=9;r++)if(b[r])ranks.push(r);return {C,n:C.grow||0,per:null,ranks,newRank}}
+function plural(n,w){return n+' '+w+(n===1?'':'s')}
 const DEF_PROG={anc:[1,5,9,13,17],cls:[1,2,4,6,8,10,12,14,16,18,20],gen:[3,7,11,15,19],skf:[2,4,6,8,10,12,14,16,18,20],ski:[3,5,7,9,11,13,15,17,19],ft:[]};
 const PROFKEYS=[['perception','Perception'],['fortitude','Fortitude'],['reflex','Reflex'],['will','Will'],['classDC','Class DC'],['spell','Spell attack and DC'],['unarmed','Unarmed attacks'],['simple','Simple weapons'],['martial','Martial weapons'],['advanced','Advanced weapons'],['unarmored','Unarmored defense'],['light','Light armor'],['medium','Medium armor'],['heavy','Heavy armor']];
 const PROFN=Object.fromEntries(PROFKEYS);
@@ -908,9 +943,9 @@ function profSuggest(c,name){
  const gear=['simple','martial','advanced','unarmed','light','medium','heavy','unarmored'];
  return Object.entries(out).filter(([k,r])=>{const cur=profGet(c,k);if(cur>=r)return false;if(gear.includes(k)&&cur<1)return false;if(k==='spell'&&!c.spell.on)return false;return true}).map(([k,r])=>({k,r,from:name}));
 }
-function slotSuggest(c,to){const base=FULL_CASTERS[norm(c.cls)];if(!base)return null;const o={};for(let r=1;r<=9;r++){const g=2*r-1;o[r]=to<g?0:to===g?base-1:base}o[10]=to>=19?1:0;return o}
+function slotSuggest(c,to){return slotTable(c.cls,to)}
 function lvInit(c){
- if(!c.lvl)c.lvl={to:c.level+1,step:0,picks:{},prof:null,ski:'',boosts:[],slots:null};
+ if(!c.lvl)c.lvl={to:c.level+1,step:0,picks:{},prof:null,ski:'',boosts:[],slots:null,spells:[]};if(!c.lvl.spells)c.lvl.spells=[];
  const L=c.lvl,p=lvPlan(c,L.to);
  if(L.prof==null&&LIB.ready){L.prof={};for(const n of p.features)for(const x of profSuggest(c,n))L.prof[x.k]=Math.max(L.prof[x.k]||0,x.r)}
  if(L.slots==null&&p.caster){const sug=slotSuggest(c,L.to);L.slots={};for(let r=1;r<=10;r++){const cur=(c.spell.slots[r]||{}).max||0;L.slots[r]=sug?Math.max(cur,sug[r]):cur}}
@@ -940,10 +975,20 @@ function applyLvl(c0){
  for(const a of L.boosts){if(c.attrs[a]>=4){if(c.partial[a]){c.attrs[a]++;c.partial[a]=false}else c.partial[a]=true}else c.attrs[a]++}
  if(L.slots)for(const [r,n] of Object.entries(L.slots)){const v=num(n);if(v>0||c.spell.slots[r]){const sl=c.spell.slots[r]||(c.spell.slots[r]={max:0,used:0});sl.max=v;sl.used=Math.min(sl.used||0,v)}}
  const newMax=maxHP(c,0);if(c.hp!=null)c.hp=Math.min(newMax,c.hp+Math.max(0,newMax-oldMax));
+ for(const id of (L.spells||[])){const e=cE(id);if(e&&!c.spell.list.some(x=>x.lib===e.i))c.spell.list.push({name:e.n,rank:e.c==='cantrip'?0:e.l,lib:e.i})}
  delete c.lvl;return c;
 }
-function lvTodo(c){const L=c.lvl,p=lvPlan(c,L.to),t=[];for(const sl of p.slots)if(!L.picks[sl])t.push(SLOTN[sl]);if(p.ski&&!L.ski)t.push('Skill increase');if(p.boosts&&L.boosts.length<4)t.push((4-L.boosts.length)+' attribute boost'+(4-L.boosts.length>1?'s':''));return t}
-function lvTodoItems(c){const L=c.lvl;return lvTodo(c).map(t=>todoItem('Level '+L.to+': '+(/feat/i.test(t)?'choose a '+t.toLowerCase():/Skill increase/.test(t)?'raise one skill (Edit › Skills)':'add '+t+' (Edit › Attributes)'),'lvl',/feat/i.test(t)?'feat':'edit'))}
+function vLvLearn(c){const L=c.lvl,lp=learnPlan(c,L.to),C=casterOf(c.cls);
+ if(!C)return '';
+ if(!lp)return `<section class="card" style="gap:6px"><span class="lab">New spells</span><div class="mute" style="font-size:14px">Nothing to learn: as a ${esc(cap(c.cls))} you prepare from the whole ${esc(c.spell.trad||'')} list each day.</div></section>`;
+ const mine=(L.spells||[]).map(cE).filter(Boolean),done=mine.length>=lp.n&&lp.n>0;
+ const what=lp.per?Object.entries(lp.per).map(([r,n])=>plural(n,'rank '+r+' spell')).join(' and '):plural(lp.n,'spell')+' of any rank you can cast (up to rank '+maxRank(c.cls,L.to)+')';
+ const rn=lp.newRank&&lp.C.rankNote?lp.C.rankNote(lp.newRank):'';
+ return `<section class="card" style="gap:8px"><div class="row" style="justify-content:space-between"><span><span class="lab">New spells</span> <span class="cnt" style="color:${done?'var(--green)':'var(--mute)'}">for your ${LISTN[C.list]}: ${mine.length} of ${lp.n}${done?' ✓':''}</span></span>${lp.n?`<button class="btn line sm" data-a="lvSpellPick">+ Add</button>`:''}</div>
+ <div style="font-size:14px">${lp.n?'Add '+esc(what)+'.':'No new spells at this level.'}</div>${rn?`<div style="font-size:13px;color:var(--gold)">${esc(rn)}</div>`:''}
+ ${mine.map(e=>`<div class="irow"><button style="flex:1;text-align:left;min-height:40px" data-a="libOpen" data-id="${e.i}"><b>${esc(e.n)}</b> <span class="mute" style="font-size:12px">${esc(lvLabel(e))}</span></button><button class="pin" data-a="lvSpellRm" data-id="${e.i}" aria-label="Remove ${esc(e.n)}">${ICON.x}</button></div>`).join('')}</section>`}
+function lvTodo(c){const L=c.lvl,p=lvPlan(c,L.to),t=[];for(const sl of p.slots)if(!L.picks[sl])t.push(SLOTN[sl]);if(p.ski&&!L.ski)t.push('Skill increase');if(p.boosts&&L.boosts.length<4)t.push((4-L.boosts.length)+' attribute boost'+(4-L.boosts.length>1?'s':''));const lp=p.caster&&learnPlan(c,L.to);if(lp&&lp.n>(L.spells||[]).length)t.push(plural(lp.n-(L.spells||[]).length,'new spell')+' for your '+LISTN[lp.C.list]);return t}
+function lvTodoItems(c){const L=c.lvl;return lvTodo(c).map(t=>todoItem('Level '+L.to+': '+(/new spell/.test(t)?'add '+t:/feat/i.test(t)?'choose a '+t.toLowerCase():/Skill increase/.test(t)?'raise one skill (Edit › Skills)':'add '+t+' (Edit › Attributes)'),'lvl',/new spell/.test(t)?'spell':/feat/i.test(t)?'feat':'edit'))}
 const stripSnap=c=>{const x=clone(c);delete x.lvlUndo;delete x.lvl;delete x.lvlTodo;return x};
 function lvButton(c){if(c.lvl)return `<button class="btn gold sm" data-a="lvOpen">Continue level-up</button>`;if(c.level>=20)return '';return `<button class="btn gold sm" data-a="lvOpen">Level up</button>`}
 function vLevel(c){
@@ -982,7 +1027,8 @@ function vLevel(c){
  }
  if(st==='spells'){
   const sug=slotSuggest(c,L.to);
-  h+=`<section class="card" style="gap:8px"><span class="lab">Spell slots per day</span><div class="mute" style="font-size:13px">${sug?'Filled in from the standard '+esc(c.cls)+' table. Check them against your class.':'Path-Doer has no standard table for this class. Fill in your slots.'}</div><div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(80px,1fr))">${[1,2,3,4,5,6,7,8,9,10].map(r=>{const cur=(c.spell.slots[r]||{}).max||0;return `<label class="fld"><span>Rank ${r}${cur!==num(L.slots[r])?' <b style="color:var(--gold)">(was '+cur+')</b>':''}</span><input class="in" type="number" inputmode="numeric" min="0" data-ui="lvSlot" data-r="${r}" value="${num(L.slots[r])}"></label>`}).join('')}</div><button class="btn line sm" style="align-self:flex-start" data-a="tab" data-v="rules" data-lk="spell">Find new spells in the library</button></section>`;
+  h+=vLvLearn(c);
+  h+=`<section class="card" style="gap:8px"><span class="lab">Spell slots per day</span><div class="mute" style="font-size:13px">${sug?'Filled in from the '+esc(cap(c.cls))+' spells per day table.'+(casterOf(c.cls).tab==='animist'?' Includes your apparition slots.':''):'Path-Doer has no standard table for this class. Fill in your slots.'}</div><div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(80px,1fr))">${[1,2,3,4,5,6,7,8,9,10].map(r=>{const cur=(c.spell.slots[r]||{}).max||0;return `<label class="fld"><span>Rank ${r}${cur!==num(L.slots[r])?' <b style="color:var(--gold)">(was '+cur+')</b>':''}</span><input class="in" type="number" inputmode="numeric" min="0" data-ui="lvSlot" data-r="${r}" value="${num(L.slots[r])}"></label>`}).join('')}</div><button class="btn line sm" style="align-self:flex-start" data-a="tab" data-v="rules" data-lk="spell">Find new spells in the library</button></section>`;
  }
  if(st==='review'){
   const after=applyLvl(c),s0=stats(c),s1=stats(after);const d=[];
@@ -1035,7 +1081,7 @@ function todoItem(t,kind,go){return {id:uid(),t,kind,go}}
 function todoGoFor(label){if(/feat/i.test(label))return 'feat';if(/tradition/i.test(label))return 'edit';return 'edit'}
 function createTodos(c,b){
  const cr=c.cr,K=cE(cr.cls),A=cE(cr.anc),out=crTodo(c).map(t=>todoItem(t==='Free boosts'?'Choose your free attribute boosts':t==='Ancestry boosts'||t==='Background boosts'?'Choose your '+t.toLowerCase():/^Skills/.test(t)?'Choose trained skills: '+t.replace(/^Skills /,''):t==='An attribute above +4'?'Fix an attribute above +4':'Choose: '+t,'create',todoGoFor(t)));
- if(K&&K.start&&K.start.cast)out.push(todoItem('Check your number of cantrips and rank 1 spells against your class','create','spell'));
+ if(K&&K.start&&K.start.cast)for(const t of crSpellTodos(K,cr.spells))out.push(todoItem(t,'create','spell'));
  if(K)out.push(todoItem('Check your class for extra trained skills (from your deity, muse, bloodline, racket or similar, or a choice such as Acrobatics or Athletics)','create','edit'));
  const int=b.attrs.int+((A&&A.anc&&A.anc.addl)||0);
  if(int>0)out.push(todoItem('Pick '+int+' extra language'+(int>1?'s':'')+' (from Intelligence'+(A&&A.anc&&A.anc.addl?' and your ancestry':'')+')','create','notes'));
@@ -1160,13 +1206,15 @@ function vCreate(c){
   h+=slots.map(sl=>{const e=cE(cr.picks[sl]);return `<div class="card" style="gap:8px"><span class="lab">${SLOTN[sl]}</span>${e?`<div><b>${esc(e.n)}</b> <span class="mute" style="font-size:12px">Feat ${e.l}</span><div class="mute" style="font-size:13px">${esc(plain(e.d,150))}</div></div><div class="row"><button class="btn line sm" style="flex:1" data-a="libOpen" data-id="${e.i}">Read</button><button class="btn line sm" style="flex:1" data-a="lvPick" data-s="${sl}">Change</button></div>`:`<button class="btn gold" data-a="lvPick" data-s="${sl}" ${(sl==='cls'&&!K)||(sl==='anc'&&!A)?'disabled':''}>Choose ${SLOTN[sl].toLowerCase()}</button>`}</div>`}).join('');
  }
  if(st==='spells'&&K){
-  const def=TRAD[norm(K.n)];const tr=cr.trad||def||'';const sug=slotSuggest({cls:K.n},1);
+  const def=TRAD[norm(K.n)];const tr=cr.trad||def||'';const sug=slotSuggest({cls:K.n},1);const C=casterOf(K.n);
+  if(C)h+=`<section class="card" style="gap:6px"><span class="lab">How ${esc(K.n)} spells work</span><div style="font-size:14px">${esc(crSpellHow(C,K.n))}</div>${C.info?`<div style="font-size:13px;color:var(--gold)">${esc(C.info)}</div>`:''}</section>`;
   h+=`<section class="card" style="gap:8px"><span class="lab">Tradition</span>${def?`<div>${cap(def)} <span class="mute" style="font-size:13px">(from your class)</span></div>`:`<div class="mute" style="font-size:13px">Your class option decides this (for example your bloodline or patron).</div><div class="kinds" style="flex-wrap:wrap">${['arcane','divine','occult','primal'].map(t=>`<button class="pick" data-a="crTrad" data-k="${t}" aria-pressed="${cr.trad===t}">${cap(t)}</button>`).join('')}</div>`}
   <label class="fld" style="max-width:220px"><span>Rank 1 spell slots per day</span><input class="in" type="number" inputmode="numeric" min="0" data-ui="crSlots" value="${cr.slots1??(sug?sug[1]:2)}"></label></section>`;
   const sp=cr.spells.map(id=>cE(id)).filter(Boolean);
-  for(const [kind,label,hint] of [['cantrip','Cantrips','Most casters start with 5 cantrips. Check your class.'],['spell','Rank 1 spells','Spells you prepare from or know. Check your class for how many.']]){
+  const cnt=crSpellCount(C,sp);
+  for(const [kind,label,hint] of [['cantrip','Cantrips',C?'':'Most casters start with 5 cantrips. Check your class.'],['spell','Rank 1 spells',C?'':'Spells you prepare from or know. Check your class for how many.']]){
    const mine=sp.filter(e=>kind==='cantrip'?e.c==='cantrip':e.c!=='cantrip');
-   h+=`<section class="card" style="gap:8px"><div class="row" style="justify-content:space-between"><span class="lab">${label} (${mine.length})</span><button class="btn line sm" data-a="crSpellPick" data-k="${kind}" ${tr?'':'disabled'}>+ Add</button></div><div class="mute" style="font-size:13px">${hint}</div>${mine.map(e=>`<div class="irow"><button style="flex:1;text-align:left;min-height:40px" data-a="libOpen" data-id="${e.i}"><b>${esc(e.n)}</b>${e.a&&ACTXT[e.a]?` <span style="color:var(--gold);font-size:12px">${ACTXT[e.a]}</span>`:''}</button><button class="pin" data-a="crSpellRm" data-id="${e.i}" aria-label="Remove ${esc(e.n)}">${ICON.x}</button></div>`).join('')}</section>`}
+   h+=`<section class="card" style="gap:8px"><div class="row" style="justify-content:space-between">${C?crCountLabel(C,kind,cnt):'<span class="lab">'+label+' ('+mine.length+')</span>'}<button class="btn line sm" data-a="crSpellPick" data-k="${kind}" ${tr?'':'disabled'}>+ Add</button></div>${hint?`<div class="mute" style="font-size:13px">${hint}</div>`:''}${mine.map(e=>`<div class="irow"><button style="flex:1;text-align:left;min-height:40px" data-a="libOpen" data-id="${e.i}"><b>${esc(e.n)}</b>${e.a&&ACTXT[e.a]?` <span style="color:var(--gold);font-size:12px">${ACTXT[e.a]}</span>`:''}</button><button class="pin" data-a="crSpellRm" data-id="${e.i}" aria-label="Remove ${esc(e.n)}">${ICON.x}</button></div>`).join('')}</section>`}
  }
  if(st==='gear'){
   const g=cr.gear,left=1500-crGearCp(cr);
@@ -1188,14 +1236,39 @@ function vCreate(c){
  h+=`<div class="lvnav"><button class="btn line" style="flex:1" data-a="crGo" data-i="${cr.step-1}" ${cr.step?'':'disabled'}>Back</button>${last?`<button class="btn gold" style="flex:2" data-a="crDone">Create character</button>`:`<button class="btn gold" style="flex:2" data-a="crGo" data-i="${cr.step+1}">Next: ${CRSTEP[steps[cr.step+1]]}</button>`}</div></div>`;
  return h;
 }
+function crSpellHow(C,cls){const pc=C.pc,ps=C.ps||slotTable(cls,1)[1];
+ if(C.list==='rep')return `You know a fixed set of spells, your repertoire: ${plural(C.c,'cantrip')} and ${plural(C.s,'rank 1 spell')}. You can cast any of them with your ${plural(ps,'rank 1 slot')} per day. Cantrips are free.`;
+ if(C.list==='prep')return `Each morning you prepare ${plural(pc,'cantrip')} and ${plural(ps,'rank 1 spell')} from the whole list, so you don't have to pick them now. Add the ones you plan to prepare most often.`;
+ const where={book:'Your spellbook holds',familiar:'Your familiar knows',dirge:'Your dirge holds'}[C.list];
+ return `${where} ${plural(C.c,'cantrip')} and ${plural(C.s,'rank 1 spell')}. Each morning you prepare ${plural(pc,'cantrip')} and ${plural(ps,'rank 1 spell')} from ${C.list==='familiar'?'what it knows':'it'}.`}
+function crSpellCount(C,sp){return {cantrip:sp.filter(e=>e.c==='cantrip').length,spell:sp.filter(e=>e.c!=='cantrip').length}}
+/* target, allowance and state for one kind of spell in the creator */
+function crSpellNeed(C,kind,n){if(!C||C.list==='prep')return {t:0,x:0,st:'free'};const t=kind==='cantrip'?C.c:C.s,x=(kind==='cantrip'?C.cx:C.sx)||0;return {t,x,st:n<t?'short':n>t+x?'over':'ok'}}
+function crCountLabel(C,kind,cnt){const n=cnt[kind],w=kind==='cantrip'?'Cantrips':'Rank 1 spells';
+ if(C.list==='prep')return `<span><span class="lab">${w}</span> <span class="mute cnt">you often prepare: ${n}</span></span>`;
+ const d=crSpellNeed(C,kind,n);const col=d.st==='ok'?'var(--green)':d.st==='over'?'var(--gold)':'var(--mute)';
+ return `<span><span class="lab">${w}</span> <span class="cnt" style="color:${col}">${LISTIN[C.list]}: ${n} of ${d.t}${d.x?' (+'+d.x+')':''}${d.st==='ok'?' ✓':d.st==='over'?' · more than your class gives':''}</span></span>`}
+function crSpellTodos(K,spellIds){const C=casterOf(K.n);if(!C)return ['Check your number of cantrips and rank 1 spells against your class'];
+ const sp=spellIds.map(cE).filter(Boolean),cnt=crSpellCount(C,sp),out=[],where=LISTN[C.list];
+ const add=[],rm=[];for(const k of ['cantrip','spell']){const d=crSpellNeed(C,k,cnt[k]),w=k==='cantrip'?'cantrip':'rank 1 spell';if(d.st==='short')add.push(plural(d.t-cnt[k],w));if(d.st==='over')rm.push(plural(cnt[k]-d.t-d.x,w))}
+ if(add.length)out.push('Add '+add.join(' and ')+' to your '+where);
+ if(rm.length)out.push('Your '+where+' has '+rm.join(' and ')+' more than your class gives. Check with your GM or remove some');
+ for(const m of C.must||[])if(!sp.some(e=>e.n===m))out.push('Add '+m+' to your '+where);
+ const full=k=>{const d=crSpellNeed(C,k,cnt[k]);return cnt[k]>=d.t+d.x};
+ if(C.todo&&(C.list==='prep'||!(full('cantrip')&&full('spell'))))out.push(C.todo);
+ return out}
 function gearRows(c){const k=S.ov.gpick,q=norm(S.gq||'');const cat={armor:'Armor',shield:'Shield',weapon:'Weapon'}[k];
  const list=LIB.all.filter(e=>e.k==='item'&&e.c===cat&&(e.l??0)<=0&&!e.r&&(!q||e._n.includes(q)||e._w.some(w=>w.startsWith(q)))).sort((a,b)=>a.n.localeCompare(b.n)).slice(0,120);
  return list.map(e=>`<button class="lrow" data-a="crGearSet" data-id="${e.i}"><div style="flex:1;min-width:0"><b>${esc(e.n)}</b><div class="mute" style="font-size:12px">${esc((e.m||[]).filter(x=>['AC bonus','Dex cap','Damage','Category','Hardness','Range','Strength'].includes(x[0])).map(x=>x[0]+' '+x[1]).join(' · '))}</div></div><span class="mute" style="font-size:12px;flex:none">${esc(((e.m||[]).find(x=>x[0]==='Price')||['',''])[1])}</span></button>`).join('')||'<div class="card mute">Nothing found.</div>'}
 function vGearPick(c){const k=S.ov.gpick;return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Choose"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Choose ${k==='armor'?'armor':k==='shield'?'a shield':'a weapon'}</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div><input class="in" id="gq" data-ui="gq" placeholder="Search" value="${esc(S.gq||'')}" autocomplete="off" aria-label="Search"><div class="mute" style="font-size:12px">Common starting gear (item level 0).</div><div id="gqlist" style="display:flex;flex-direction:column;gap:6px">${gearRows(c)}</div></div></div>`}
-function spellRows(c){const cr=c.cr,K=cE(cr.cls),tr=cr.trad||(K&&TRAD[norm(K.n)])||'',k=S.ov.spick,q=norm(S.sq||'');
+function lvSpellRows(c){const L=c.lvl,lp=learnPlan(c,L.to),q=norm(S.sq||''),tr=norm(c.spell.trad||''),r=S.ov.rank||1;
+ const have=new Set(c.spell.list.map(x=>x.lib||norm(x.name)).concat(L.spells||[]));
+ const list=LIB.all.filter(e=>e.k==='spell'&&e.c==='spell'&&e.l===r&&(!tr||(e.tt||[]).includes(tr))&&!have.has(e.i)&&!have.has(e._n)&&(!q||e._n.includes(q)||e._w.some(w=>w.startsWith(q)))).sort((a,b)=>(a.r?1:0)-(b.r?1:0)||a.n.localeCompare(b.n)).slice(0,150);
+ return list.map(e=>`<button class="lrow" data-a="lvSpellAdd" data-id="${e.i}"><div style="flex:1;min-width:0"><div class="row" style="gap:6px;align-items:baseline"><b>${esc(e.n)}</b>${e.a&&ACTXT[e.a]?`<span style="color:var(--gold);font-size:12px">${ACTXT[e.a]}</span>`:''}${e.r?`<span class="mute" style="font-size:11px">${cap(e.r)}</span>`:''}</div><div class="snip">${esc(plain(e.d,110))}</div></div></button>`).join('')||'<div class="card mute">Nothing found.</div>'}
+function spellRows(c){if(S.ov&&S.ov.ctx==='lvl')return lvSpellRows(c);const cr=c.cr,K=cE(cr.cls),tr=cr.trad||(K&&TRAD[norm(K.n)])||'',k=S.ov.spick,q=norm(S.sq||'');
  const list=LIB.all.filter(e=>e.k==='spell'&&(e.tt||[]).includes(tr)&&(k==='cantrip'?e.c==='cantrip':e.c==='spell'&&e.l===1)&&!cr.spells.includes(e.i)&&(!q||e._n.includes(q)||e._w.some(w=>w.startsWith(q)))).sort((a,b)=>(a.r?1:0)-(b.r?1:0)||a.n.localeCompare(b.n)).slice(0,150);
  return list.map(e=>`<button class="lrow" data-a="crSpellAdd" data-id="${e.i}"><div style="flex:1;min-width:0"><div class="row" style="gap:6px;align-items:baseline"><b>${esc(e.n)}</b>${e.a&&ACTXT[e.a]?`<span style="color:var(--gold);font-size:12px">${ACTXT[e.a]}</span>`:''}${e.r?`<span class="mute" style="font-size:11px">${cap(e.r)}</span>`:''}</div><div class="snip">${esc(plain(e.d,110))}</div></div></button>`).join('')||'<div class="card mute">Nothing found.</div>'}
-function vSpellPick(c){return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Add spell"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Add ${S.ov.spick==='cantrip'?'a cantrip':'a rank 1 spell'}</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div><input class="in" id="sq" data-ui="sq" placeholder="Search" value="${esc(S.sq||'')}" autocomplete="off" aria-label="Search"><div id="sqlist" style="display:flex;flex-direction:column;gap:6px">${spellRows(c)}</div></div></div>`}
+function vSpellPick(c){return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Add spell"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Add ${S.ov.ctx==='lvl'?'a spell':S.ov.spick==='cantrip'?'a cantrip':'a rank 1 spell'}</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div><input class="in" id="sq" data-ui="sq" placeholder="Search" value="${esc(S.sq||'')}" autocomplete="off" aria-label="Search">${S.ov.ctx==='lvl'?`<div class="kinds" style="flex-wrap:wrap">${(S.ov.ranks||[]).map(r=>`<button class="pick sm" data-a="lvSpellRank" data-r="${r}" aria-pressed="${r===S.ov.rank}">Rank ${r}</button>`).join('')}</div>`:''}<div id="sqlist" style="display:flex;flex-direction:column;gap:6px">${spellRows(c)}</div></div></div>`}
 
 /* ---------- edit form ---------- */
 function sel(path,val,opts,attrs=''){return `<select class="in" data-d="${path}" ${attrs}>${opts.map(([v,l])=>`<option value="${esc(v)}" ${String(v)===String(val)?'selected':''}>${esc(l)}</option>`).join('')}</select>`}
@@ -1340,6 +1413,10 @@ const A={
  lvGo(e){const c=cur();c.lvl.step=num(e.dataset.i);save(c);scrollTo(0,0)},
  lvPick(e){S.ov={pick:e.dataset.s};S.pq=''},
  lvChoose(e){const c=cur();if(c.lvl)c.lvl.picks[e.dataset.s]=e.dataset.id;else if(c.cr)c.cr.picks[e.dataset.s]=e.dataset.id;S.ov=null;save(c)},
+ lvSpellPick(){const c=cur(),lp=learnPlan(c,c.lvl.to);if(!lp)return;const ranks=lp.ranks.length?lp.ranks:[1];S.ov={spick:'spell',ctx:'lvl',ranks,rank:lp.per?ranks[0]:ranks[ranks.length-1]};S.sq=''},
+ lvSpellRank(e){S.ov.rank=num(e.dataset.r)},
+ lvSpellAdd(e){const c=cur(),L=c.lvl;if(!L.spells.includes(e.dataset.id))L.spells.push(e.dataset.id);save(c);toast(cE(e.dataset.id).n+' added');const lp=learnPlan(c,L.to);if(lp&&L.spells.length>=lp.n)S.ov=null},
+ lvSpellRm(e){const c=cur();c.lvl.spells=c.lvl.spells.filter(x=>x!==e.dataset.id);save(c)},
  lvProfOff(e){const c=cur();delete c.lvl.prof[e.dataset.k];save(c)},
  lvProfAdd(){const c=cur(),k=$('#lvPK').value,r=num($('#lvPR').value);if(r<=profGet(c,k))return toast('That is not higher than now');c.lvl.prof=c.lvl.prof||{};c.lvl.prof[k]=r;S.lvMore=false;save(c)},
  lvSki(e){const c=cur(),k=e.dataset.k;c.lvl.ski=c.lvl.ski===k?'':k;save(c)},
@@ -1426,7 +1503,7 @@ document.addEventListener('input',e=>{
  if(t.dataset.ui==='pq'){S.pq=t.value;const c=cur(),l=$('#pqlist'),X=c&&pickCtx(c);if(l&&X)l.innerHTML=pickRows(X.base,featCands(X.base,S.ov.pick,X.to,S.pq),S.ov.pick)}
  if(t.dataset.ui==='crq'){S.crq=t.value;const c=cur(),l=$('#crlist');if(l&&c&&c.cr)l.innerHTML=crListRows(c)}
  if(t.dataset.ui==='gq'){S.gq=t.value;const c=cur(),l=$('#gqlist');if(l&&c&&c.cr)l.innerHTML=gearRows(c)}
- if(t.dataset.ui==='sq'){S.sq=t.value;const c=cur(),l=$('#sqlist');if(l&&c&&c.cr)l.innerHTML=spellRows(c)}
+ if(t.dataset.ui==='sq'){S.sq=t.value;const c=cur(),l=$('#sqlist');if(l&&c&&(c.cr||c.lvl))l.innerHTML=spellRows(c)}
  if(t.dataset.ui==='crName'){const c=cur();if(c&&c.cr){c.cr.name=t.value;save(c)}}
  if(t.dataset.ui==='lmin'||t.dataset.ui==='lmax'){S.lf[t.dataset.ui]=t.value.trim();saveLF();const l=$('#rlist');if(l)l.innerHTML=libResults(cur())}
  if(t.dataset.ui==='ovq'){S.ovq=t.value;const q=S.ovq.trim().toLowerCase();$('#ovlist').innerHTML=ovList(Object.keys(CONDS).filter(k=>!q||k.includes(q)))}
