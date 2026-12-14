@@ -89,6 +89,14 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}
 .trait{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;background:#3A2A14;color:#F3C482;border-radius:6px;padding:3px 7px;flex:none}
 .meta{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px;background:var(--card2);border-radius:12px;padding:10px 12px}.meta .mk{color:var(--mute);font-weight:600}
 .desc{font-size:15px;line-height:1.55;color:#D5D8DE}.desc p{margin:0 0 10px}.desc ul{margin:0 0 10px;padding-left:20px}.desc hr{border:0;border-top:1px solid var(--line);margin:10px 0}.desc strong{color:var(--ink)}
+.banner{display:flex;gap:10px;align-items:center;background:var(--gold-bg);border:1px solid #5A4520;border-radius:14px;padding:12px 14px}
+.chk{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.sk2{display:flex;align-items:center;gap:10px;min-height:46px;padding:0 12px;border-radius:10px;background:var(--card2);width:100%}
+.sk2[aria-pressed=true]{background:var(--gold);color:var(--gold-ink)}.sk2[aria-pressed=true] .mute{color:var(--gold-ink)}.sk2:disabled{opacity:.4}
+.boost{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 4px;border-radius:12px;background:var(--card2);min-height:64px}
+.boost[aria-pressed=true]{background:var(--gold-bg);outline:2px solid var(--gold)}
+.lvl{padding-bottom:100px}.lvnav{position:sticky;bottom:0;display:flex;gap:8px;padding:12px 0 calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 30%)}
+.snav:disabled{opacity:.4}
 .sechead{flex:1;display:flex;align-items:center;gap:8px;min-height:48px;padding:0 12px;text-align:left}
 .irow{display:flex;align-items:center;gap:8px;background:var(--card2);border-radius:12px;padding:4px 6px 4px 12px}
 .irow .qty button{background:var(--card)}
@@ -130,7 +138,7 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}
 .ov{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20;display:flex;align-items:flex-end;justify-content:center}
 .ovb{background:var(--card);width:100%;max-width:560px;max-height:85vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
 @media (min-width:700px){.ov{align-items:center}.ovb{border-radius:20px}}
-.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--card2);border:1px solid var(--line);padding:10px 16px;border-radius:12px;z-index:30;font-weight:600}
+.toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--card2);border:1px solid var(--line);padding:10px 16px;border-radius:12px;z-index:30;font-weight:600}
 </style>
 
 <script>
@@ -577,15 +585,18 @@ function render(force){
  if(!force&&busyField()){needRender=true;return}
  needRender=false;
  const c=S.chars[S.cur];
- if(S.view!=='list'&&S.view!=='import'&&!c&&S.view!=='edit'&&S.view!=='login'){S.view='list'}
+ if(['char','lvl','pbUpdate'].includes(S.view)&&!c){S.view='list'}
  let h='';
  if(S.view==='login')h=vLogin();
  else if(S.view==='list')h=vList();
  else if(S.view==='import')h=vImport();
  else if(S.view==='edit')h=vEdit();
+ else if(S.view==='lvl')h=vLevel(c);
+ else if(S.view==='pbUpdate')h=vPbUpdate(c);
  else h=vChar(c);
  $('#app').innerHTML=h;
  $('#sheet').innerHTML=S.ov?vOverlay(c):'';
+ if(S.view==='lvl'){const a=document.querySelector('.lvl .kinds [aria-pressed=true]');if(a){const k=a.parentElement;k.scrollLeft=a.offsetLeft-k.clientWidth/2+a.clientWidth/2}}
 }
 function syncText(){return {loading:'Connecting…',cache:'Showing saved copy, checking for updates…',synced:SRV?'Signed in as '+(S.user||'')+' · saved on your server, the same on all your devices':'Saved online · the same on all your devices',local:'Saved on this device only (sign in to Claude to sync)',viewer:'Saved on this device only (your access lets you use the app, not save online)',error:"Couldn't reach online storage. Changes may not be saved."}[S.sync]}
 function syncLine(){const el=$('#sync');if(el)el.textContent=syncText()}
@@ -617,7 +628,7 @@ function vImport(){
 
 function topBar(c,s){
  const [bg,fg]=avc(c.id);
- return `<div class="top"><button class="av" style="width:44px;height:44px;background:${bg};color:${fg}" data-a="toList" aria-label="All characters">${esc(initials(c.name))}</button><div style="flex:1"><div class="serif" style="font-size:21px;line-height:1.15">${esc(c.name)}</div><div class="mute" style="font-size:13px">${esc([c.ancestry,c.cls].filter(Boolean).join(' '))} · Level ${c.level} · Speed ${s.speed} ft</div></div>${S.tab==='play'?`<span class="chip" style="background:var(--card);border:1px solid var(--line);font-size:13px;padding:6px 12px">Round ${c.combat.round}</span>`:`<button class="btn line sm" data-a="edit">Edit</button>`}</div>`;
+ return `<div class="top"><button class="av" style="width:44px;height:44px;background:${bg};color:${fg}" data-a="toList" aria-label="All characters">${esc(initials(c.name))}</button><div style="flex:1"><div class="serif" style="font-size:21px;line-height:1.15">${esc(c.name)}</div><div class="mute" style="font-size:13px">${esc([c.ancestry,c.cls].filter(Boolean).join(' '))} · Level ${c.level} · Speed ${s.speed} ft</div></div>${S.tab==='play'?`<span class="chip" style="background:var(--card);border:1px solid var(--line);font-size:13px;padding:6px 12px">Round ${c.combat.round}</span>`:`${S.tab==='sheet'?lvButton(c):''}<button class="btn line sm" data-a="edit">Edit</button>`}</div>`;
 }
 function vChar(c){
  const s=stats(c);
@@ -625,7 +636,7 @@ function vChar(c){
  const wide=S.tab!=='rules';
  let side=`<div class="lab" style="color:var(--gold);padding:0 8px 12px">Path-Doer</div>`;
  for(const x of Object.values(S.chars).sort((a,b)=>a.name.localeCompare(b.name))){const [bg,fg]=avc(x.id);side+=`<button class="sbtn" data-a="open" data-id="${esc(x.id)}" aria-current="${x.id===c.id}"><span class="av" style="width:36px;height:36px;border-radius:10px;font-size:13px;background:${bg};color:${fg}">${esc(initials(x.name))}</span><span><span style="display:block;font-weight:600;font-size:14px">${esc(x.name)}</span><span class="mute" style="font-size:12px">${esc(x.cls)} ${x.level}</span></span></button>`}
- side+=`<button class="btn dash sm" style="margin-top:6px" data-a="toList">All characters</button><div style="flex:1"></div><div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:2px">${tabs.map(([k,l])=>`<button class="snav" data-a="tab" data-v="${k}" ${S.tab===k?'aria-current="page"':''}>${l}</button>`).join('')}<button class="snav" data-a="edit">Edit character</button></div>`;
+ side+=`<button class="btn dash sm" style="margin-top:6px" data-a="toList">All characters</button><div style="flex:1"></div><div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:2px">${tabs.map(([k,l])=>`<button class="snav" data-a="tab" data-v="${k}" ${S.tab===k?'aria-current="page"':''}>${l}</button>`).join('')}<button class="snav" data-a="lvOpen" ${c.level>=20&&!c.lvl?'disabled':''}>${c.lvl?'Continue level-up':'Level up'}</button><button class="snav" data-a="edit">Edit character</button></div>`;
  const body=S.tab==='play'?vPlay(c,s):S.tab==='sheet'?vSheet(c,s):vRules(c,false);
  if(S.tab==='sheet'&&['feats','spells'].includes(S.stab))loadLib();
  return `<div class="shell ${wide?'wide':''}"><aside class="side">${side}</aside><main class="main">${topBar(c,s)}${body}</main>${wide?`<aside class="rules-side">${vRules(c,true)}</aside>`:''}</div>
@@ -689,8 +700,12 @@ function short(k,v){const m={frightened:`−${v} to all checks and DCs · drops 
 
 function vSheet(c,s){
  const st=S.stab;
+ let ban='';
+ if(c.lvl)ban+=`<div class="banner"><div style="flex:1"><b>Level-up to ${c.lvl.to} in progress</b><div class="mute" style="font-size:13px">Pick up where you left off.</div></div><button class="btn gold sm" data-a="lvOpen">Continue</button></div>`;
+ else if(c.lvlTodo&&c.lvlTodo.length)ban+=`<div class="banner"><div style="flex:1"><b>Level-up to finish</b><div class="mute" style="font-size:13px">${esc(c.lvlTodo.join(' · '))}</div></div><div style="display:flex;flex-direction:column;gap:6px"><button class="btn line sm" data-a="tab" data-v="rules" data-lk="feat">Library</button><button class="btn line sm" data-a="lvTodoDone">Done</button></div></div>`;
+ if(c.lvlUndo&&!c.lvl)ban+=`<div class="row mute" style="font-size:13px;justify-content:space-between;padding:0 4px"><span>${c.lvlUndo.kind==='pb'?'Updated from Pathbuilder':'Levelled up to '+c.level}</span><button class="btn line sm" data-a="lvUndoAsk">Undo</button></div>`;
  const tabs=[['skills','Skills'],['feats','Feats'],['gear','Gear']].concat(c.spell.on?[['spells','Spells']]:[]).concat([['notes','Notes']]);
- let h=`<section class="attrs">${ATTRS.map(k=>`<div><div class="mute" style="font-size:11px;font-weight:600">${ANAME[k]}</div><b style="font-size:19px">${sg(c.attrs[k])}</b></div>`).join('')}</section>
+ let h=ban+`<section class="attrs">${ATTRS.map(k=>`<div><div class="mute" style="font-size:11px;font-weight:600">${ANAME[k]}</div><b style="font-size:19px">${sg(c.attrs[k])}</b>${c.partial&&c.partial[k]?'<div style="font-size:10px;color:var(--gold)">+½</div>':''}</div>`).join('')}</section>
  <div class="seg" role="group" aria-label="Sheet sections">${tabs.map(([k,l])=>`<button data-a="stab" data-v="${k}" aria-pressed="${st===k}">${l}</button>`).join('')}</div>`;
  if(st==='skills'){
   const row=x=>{const [bg,fg]=RCOL[x.r]||RCOL[0];const col=mcol(x.m);return `<div class="sk"><span class="rk" style="background:${bg};color:${fg}" title="${RNAME[x.r]}">${RANKS[x.r]}</span><span style="flex:1">${esc(cap(x.k))}</span><span class="mute" style="font-size:12px;width:30px">${ANAME[x.at]}</span><b style="font-size:17px;width:44px;text-align:right;color:${col}">${sg(x.v)}</b></div>`};
@@ -809,6 +824,8 @@ function vOverlay(c){
   <button class="btn gold" style="margin-top:6px;width:100%" data-a="addCustom">Add effect</button></details></div></div>`;
   return h;
  }
+ if(S.ov&&S.ov.pick)return vPick(c);
+ if(S.ov==='lvUndoAsk')return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Undo"><h2 class="serif" style="font-size:22px">Undo ${c.lvlUndo&&c.lvlUndo.kind==='pb'?'the Pathbuilder update':'level-up'}?</h2><div style="color:#D5D8DE">${esc(c.name)} goes back to level ${c.lvlUndo?c.lvlUndo.snap.level:''} with the build from before. Your HP, conditions, effects, gear, money and notes stay as they are now.</div><div class="row"><button class="btn line" style="flex:1" data-a="closeOv">Keep it</button><button class="btn gold" style="flex:1" data-a="lvUndo">Undo</button></div></div></div>`;
  if(S.ov&&S.ov.lib){const e=LIB.byId[S.ov.lib];return e?vLibCard(c,e):''}
  if(S.ov==='libAbout')return vAbout();
  if(S.ov==='export'){const txt=exportText();return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Export"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Export all characters</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div><div class="mute" style="font-size:14px">Keep this as a backup, or import it in another Path-Doer (for example your own server).</div><textarea class="in" id="expText" rows="8" readonly>${esc(txt)}</textarea><div class="row"><button class="btn gold" style="flex:1" data-a="copyExport">Copy</button>${SRV?`<a class="btn line" style="flex:1;text-decoration:none" download="path-doer-characters.json" href="data:application/json;charset=utf-8,${encodeURIComponent(txt)}">Download file</a>`:''}</div></div></div>`}
@@ -850,6 +867,152 @@ function vOverlay(c){
 const isFavC=k=>{const c=cur();return !!(c&&c.favs.find(f=>f.t==='c'&&f.k===k))};
 const starBtn=(on,a,attrs,label)=>`<button class="star" data-a="${a}" ${attrs} aria-pressed="${on}" aria-label="${on?'Remove from':'Add to'} favourites: ${esc(label)}">${on?ICON.star:ICON.starO}</button>`;
 const ovList=ks=>ks.map(k=>`<div class="item" style="padding:6px 6px 6px 14px"><button style="flex:1;text-align:left;padding:6px 0" data-a="applyCond" data-k="${esc(k)}"><b>${esc(cap(k))}</b><div class="mute" style="font-size:12px">${esc(CONDS[k].t.slice(0,90))}${CONDS[k].t.length>90?'…':''}</div></button>${starBtn(isFavC(k),'starCond',`data-k="${esc(k)}"`,cap(k))}</div>`).join('')||'<div class="mute">Nothing found.</div>';
+
+/* ---------- level-up guide ---------- */
+const FULL_CASTERS={sorcerer:4,bard:3,cleric:3,druid:3,witch:3,oracle:3,wizard:3};
+const DEF_PROG={anc:[1,5,9,13,17],cls:[1,2,4,6,8,10,12,14,16,18,20],gen:[3,7,11,15,19],skf:[2,4,6,8,10,12,14,16,18,20],ski:[3,5,7,9,11,13,15,17,19],ft:[]};
+const PROFKEYS=[['perception','Perception'],['fortitude','Fortitude'],['reflex','Reflex'],['will','Will'],['classDC','Class DC'],['spell','Spell attack and DC'],['unarmed','Unarmed attacks'],['simple','Simple weapons'],['martial','Martial weapons'],['advanced','Advanced weapons'],['unarmored','Unarmored defense'],['light','Light armor'],['medium','Medium armor'],['heavy','Heavy armor']];
+const PROFN=Object.fromEntries(PROFKEYS);
+const SLOTN={cls:'Class feat',skf:'Skill feat',gen:'General feat',anc:'Ancestry feat'};
+const STEPN={start:'Overview',hp:'HP',features:'Features',feats:'Feats',skill:'Skill',boosts:'Boosts',spells:'Spells',review:'Review'};
+function classEntry(c){return LIB.ready?LIB.all.find(e=>e.k==='class'&&e._n===norm(c.cls)):null}
+function lvPlan(c,to){
+ const ce=classEntry(c),pg=(ce&&ce.prog)||DEF_PROG;
+ const slots=['cls','skf','gen','anc'].filter(k=>(pg[k]||[]).includes(to));
+ return {ce,known:!!ce,slots,ski:(pg.ski||[]).includes(to),boosts:[5,10,15,20].includes(to),features:(pg.ft||[]).filter(([l])=>l===to).map(([,n])=>n),caster:!!c.spell.on};
+}
+function lvSteps(c){const p=lvPlan(c,c.lvl.to);return ['start','hp','features'].concat(p.slots.length?['feats']:[],p.ski?['skill']:[],p.boosts?['boosts']:[],p.caster?['spells']:[],['review'])}
+const profGet=(c,k)=>k==='spell'?(c.spell.on?c.spell.rank:0):(c.prof[k]||0);
+const featureEntry=n=>LIB.ready?LIB.all.find(x=>x.k==='feature'&&x.n===n):null;
+function profSuggest(c,name){
+ const e=featureEntry(name);if(!e)return [];
+ const out={},RK={expert:2,master:3,legendary:4};
+ const re=/(?:proficiency ranks?|rank) (?:for|in|with) ([^.]*?) (?:increases?|are increased|is increased) to (expert|master|legendary)/gi;let m;
+ while((m=re.exec(e.d))){const ph=m[1].toLowerCase(),r=RK[m[2].toLowerCase()];const hit=k=>{out[k]=Math.max(out[k]||0,r)};
+  if(/fortitude/.test(ph))hit('fortitude');if(/reflex/.test(ph))hit('reflex');if(/\bwill\b/.test(ph))hit('will');if(/perception/.test(ph))hit('perception');if(/class dc/.test(ph))hit('classDC');if(/spell (attack|dc)/.test(ph))hit('spell');
+  for(const k of ['simple','martial','advanced'])if(ph.includes(k+' weapon'))hit(k);if(/unarmed attack/.test(ph))hit('unarmed');
+  if(/armor/.test(ph))for(const k of ['light','medium','heavy'])if(ph.includes(k))hit(k);if(/unarmored/.test(ph))hit('unarmored')}
+ const gear=['simple','martial','advanced','unarmed','light','medium','heavy','unarmored'];
+ return Object.entries(out).filter(([k,r])=>{const cur=profGet(c,k);if(cur>=r)return false;if(gear.includes(k)&&cur<1)return false;if(k==='spell'&&!c.spell.on)return false;return true}).map(([k,r])=>({k,r,from:name}));
+}
+function slotSuggest(c,to){const base=FULL_CASTERS[norm(c.cls)];if(!base)return null;const o={};for(let r=1;r<=9;r++){const g=2*r-1;o[r]=to<g?0:to===g?base-1:base}o[10]=to>=19?1:0;return o}
+function lvInit(c){
+ if(!c.lvl)c.lvl={to:c.level+1,step:0,picks:{},prof:null,ski:'',boosts:[],slots:null};
+ const L=c.lvl,p=lvPlan(c,L.to);
+ if(L.prof==null&&LIB.ready){L.prof={};for(const n of p.features)for(const x of profSuggest(c,n))L.prof[x.k]=Math.max(L.prof[x.k]||0,x.r)}
+ if(L.slots==null&&p.caster){const sug=slotSuggest(c,L.to);L.slots={};for(let r=1;r<=10;r++){const cur=(c.spell.slots[r]||{}).max||0;L.slots[r]=sug?Math.max(cur,sug[r]):cur}}
+}
+function featCands(c,slot,to,q){
+ const cl=norm(c.cls).replace(/ /g,'-'),anc=norm(c.ancestry).replace(/ /g,'-'),her=norm(c.heritage).split(' ');
+ const nq=norm(q||'');const have=new Set(c.feats.map(f=>norm(f.name)));
+ return LIB.all.filter(e=>{if(e.k!=='feat'||(e.l??0)>to)return false;const tr=e.tr||[];
+  const ok=slot==='cls'?e.c==='class'&&(tr.includes(cl)||tr.includes('archetype')):slot==='skf'?e.c==='skill':slot==='gen'?(e.c==='general'||e.c==='skill'):e.c==='ancestry'&&(tr.includes(anc)||her.some(w=>w&&tr.includes(w)));
+  if(!ok)return false;if(nq&&!e._n.includes(nq)&&!e._w.some(w=>w.startsWith(nq)))return false;return true})
+  .map(e=>({e,have:have.has(e._n),arch:(e.tr||[]).includes('archetype')&&!(e.tr||[]).includes(cl)})).sort((a,b)=>a.have-b.have||a.arch-b.arch||(b.e.l??0)-(a.e.l??0)||a.e.n.localeCompare(b.e.n)).slice(0,120);
+}
+function prereqWarn(c,e){
+ const pr=((e.m||[]).find(x=>x[0]==='Prerequisites')||[])[1];if(!pr)return '';
+ const RK={trained:1,expert:2,master:3,legendary:4};const miss=[];
+ for(const part of pr.split(/;|,/)){const m=part.trim().toLowerCase().match(/^(trained|expert|master|legendary) in ([a-z ]+?)$/);if(!m)continue;const sk=SKILLS.find(([k])=>k===m[2].trim());if(sk&&(c.prof.skills[sk[0]]||0)<RK[m[1]])miss.push(part.trim())}
+ return miss.length?'You might not meet: '+miss.join(', '):'';
+}
+function applyLvl(c0){
+ const c=clone(c0),L=c.lvl,p=lvPlan(c0,L.to);const oldMax=maxHP(c0,0);
+ c.level=L.to;
+ for(const [k,r] of Object.entries(L.prof||{})){if(k==='spell')c.spell.rank=Math.max(c.spell.rank,r);else c.prof[k]=Math.max(c.prof[k]||0,r)}
+ for(const n of p.features)if(!c.feats.find(f=>f.name===n)){const e=featureEntry(n);c.feats.push({name:n,type:'Class feature',level:L.to,text:'',...(e?{lib:e.i}:{})})}
+ for(const sl of p.slots){const e=L.picks[sl]&&LIB.byId[L.picks[sl]];if(e)c.feats.push({name:e.n,type:sl==='cls'?((e.tr||[]).includes('archetype')?'Archetype':'Class'):sl==='skf'?'Skill':sl==='gen'?((e.c==='skill')?'Skill':'General'):'Ancestry',level:L.to,text:'',lib:e.i})}
+ if(L.ski){if(L.ski.startsWith('lore:')){const l=c.lores[num(L.ski.slice(5))];if(l)l.rank=Math.min(4,l.rank+1)}else c.prof.skills[L.ski]=Math.min(4,(c.prof.skills[L.ski]||0)+1)}
+ c.partial=Object.assign({},c.partial||{});
+ for(const a of L.boosts){if(c.attrs[a]>=4){if(c.partial[a]){c.attrs[a]++;c.partial[a]=false}else c.partial[a]=true}else c.attrs[a]++}
+ if(L.slots)for(const [r,n] of Object.entries(L.slots)){const v=num(n);if(v>0||c.spell.slots[r]){const sl=c.spell.slots[r]||(c.spell.slots[r]={max:0,used:0});sl.max=v;sl.used=Math.min(sl.used||0,v)}}
+ const newMax=maxHP(c,0);if(c.hp!=null)c.hp=Math.min(newMax,c.hp+Math.max(0,newMax-oldMax));
+ delete c.lvl;return c;
+}
+function lvTodo(c){const L=c.lvl,p=lvPlan(c,L.to),t=[];for(const sl of p.slots)if(!L.picks[sl])t.push(SLOTN[sl]);if(p.ski&&!L.ski)t.push('Skill increase');if(p.boosts&&L.boosts.length<4)t.push((4-L.boosts.length)+' attribute boost'+(4-L.boosts.length>1?'s':''));return t}
+const stripSnap=c=>{const x=clone(c);delete x.lvlUndo;delete x.lvl;delete x.lvlTodo;return x};
+function lvButton(c){if(c.lvl)return `<button class="btn gold sm" data-a="lvOpen">Continue level-up</button>`;if(c.level>=20)return '';return `<button class="btn gold sm" data-a="lvOpen">Level up</button>`}
+function vLevel(c){
+ if(!c)return '';loadLib();
+ if(!LIB.ready)return `<div class="list"><div class="card mute" id="libprog">Loading the rules library… ${LIB.done} of ${LIBFILES.length}</div></div>`;
+ lvInit(c);const L=c.lvl,p=lvPlan(c,L.to),steps=lvSteps(c);L.step=clamp(L.step,0,steps.length-1);const st=steps[L.step];
+ let h=`<div class="list lvl"><div class="row" style="justify-content:space-between"><h1 class="serif" style="font-size:24px">Level up: ${c.level} → ${L.to}</h1><button class="btn line sm" data-a="lvClose" aria-label="Close and keep progress">${ICON.x}</button></div>
+ <div class="kinds" role="tablist" aria-label="Steps">${steps.map((x,i)=>`<button class="pick sm" data-a="lvGo" data-i="${i}" aria-pressed="${i===L.step}">${i+1}. ${STEPN[x]}</button>`).join('')}</div>`;
+ const pick=(sl)=>{const e=L.picks[sl]&&LIB.byId[L.picks[sl]];return `<div class="card" style="gap:8px"><span class="lab">${SLOTN[sl]}</span>${e?`<div class="row" style="align-items:flex-start"><div style="flex:1"><b>${esc(e.n)}</b> <span class="mute" style="font-size:12px">Feat ${e.l}</span>${e.a&&ACTXT[e.a]?` <span style="color:var(--gold);font-size:12px">${ACTXT[e.a]}</span>`:''}<div class="mute" style="font-size:13px">${esc(plain(e.d,150))}</div>${prereqWarn(c,e)?`<div style="font-size:12px;color:var(--gold)">${esc(prereqWarn(c,e))}</div>`:''}</div></div><div class="row"><button class="btn line sm" style="flex:1" data-a="libOpen" data-id="${e.i}">Read</button><button class="btn line sm" style="flex:1" data-a="lvPick" data-s="${sl}">Change</button></div>`:`<button class="btn gold" data-a="lvPick" data-s="${sl}">Choose a ${SLOTN[sl].toLowerCase()}</button>`}</div>`};
+ if(st==='start'){
+  const gain=(p.ce?p.ce.prog.hp:c.hpCls)+c.attrs.con+c.hpPerLvl;
+  const items=[`+${gain} max HP`].concat(p.features.map(n=>'Class feature: '+n),p.slots.map(x=>SLOTN[x]),p.ski?['Skill increase']:[],p.boosts?['Four attribute boosts']:[],p.caster?['Spell slots (check)']:[]);
+  h+=`<section class="card"><div class="mute">At level ${L.to} you get:</div><ul class="chk">${items.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>${p.known?'':`<div style="font-size:13px;color:var(--gold)">Path-Doer doesn't know the class “${esc(c.cls||'(none)')}”, so this uses the standard schedule. Check it against your class.</div>`}</section>
+  <section class="card" style="gap:8px"><div class="mute" style="font-size:14px">Levelled up in Pathbuilder already?</div><button class="btn line" data-a="pbUpdate">Update from Pathbuilder instead</button></section>`;
+ }
+ if(st==='hp'){
+  const after=applyLvl(c),a=maxHP(c,0),b=maxHP(after,0);
+  h+=`<section class="card"><span class="lab">Hit points</span><div style="font-size:15px">${p.ce?esc(p.ce.n)+' gives '+p.ce.prog.hp:'Your class gives '+c.hpCls} + Constitution ${sg(c.attrs.con)}${c.hpPerLvl?' + '+c.hpPerLvl+' (Toughness and similar)':''} per level.</div><div class="row" style="gap:12px;align-items:baseline"><span class="mute">Max HP</span><b style="font-size:28px">${a} → ${b}</b></div><div class="mute" style="font-size:13px">Your current HP goes up by the same amount. A Constitution boost later in this guide is already counted here.</div></section>`;
+ }
+ if(st==='features'){
+  if(p.features.length)h+=p.features.map(n=>{const e=featureEntry(n);return `<section class="card" style="gap:6px"><div class="row" style="justify-content:space-between;align-items:baseline"><b>${esc(n)}</b><span class="chip" style="background:var(--card2);color:var(--mute)">Class feature</span></div><div class="mute" style="font-size:13px">${e?esc(plain(e.d,220)):'Not in the library. Check your class page.'}</div>${e?`<button class="btn line sm" style="align-self:flex-start" data-a="libOpen" data-id="${e.i}">Read the full text</button>`:''}</section>`}).join('');
+  else h+=`<section class="card mute">No new class features at this level.</section>`;
+  const pr=Object.entries(L.prof||{});
+  h+=`<section class="card" style="gap:8px"><span class="lab">Proficiency upgrades</span>${pr.length?pr.map(([k,r])=>`<label class="row" style="gap:10px;min-height:44px"><input type="checkbox" checked data-a="lvProfOff" data-k="${k}" style="width:22px;height:22px"><span style="flex:1">${esc(PROFN[k]||k)}: ${RNAME[profGet(c,k)]} → <b>${RNAME[r]}</b></span></label>`).join(''):'<div class="mute" style="font-size:14px">None found in the feature text.</div>'}
+  <div class="mute" style="font-size:13px">Suggested from the class feature text. Untick anything that doesn't apply.</div>
+  <details${S.lvMore?' open':''} id="lvMore"><summary style="cursor:pointer;font-weight:600">Something else improved?</summary><div class="row" style="margin-top:8px;flex-wrap:wrap"><select class="in" id="lvPK" style="flex:2;min-width:150px">${PROFKEYS.filter(([k])=>k!=='spell'||c.spell.on).map(([k,l])=>`<option value="${k}">${l} (${RNAME[profGet(c,k)]})</option>`).join('')}</select><select class="in" id="lvPR" style="flex:1;min-width:110px">${[1,2,3,4].map(r=>`<option value="${r}" ${r===2?'selected':''}>${RNAME[r]}</option>`).join('')}</select><button class="btn line" data-a="lvProfAdd">Add</button></div></details></section>`;
+ }
+ if(st==='feats')h+=p.slots.map(pick).join('');
+ if(st==='skill'){
+  const opts=SKILLS.map(([k])=>({key:k,name:cap(k),r:c.prof.skills[k]||0})).concat(c.lores.map((l,i)=>({key:'lore:'+i,name:l.name,r:l.rank})));
+  const allowed=r=>r<4&&(r+1<=1||r+1===2||(r+1===3&&L.to>=7)||(r+1===4&&L.to>=15));
+  h+=`<section class="card" style="gap:6px"><span class="lab">Skill increase</span><div class="mute" style="font-size:13px">Raise one skill by one rank. Master needs level 7, legendary level 15.</div>${opts.map(o=>{const ok=allowed(o.r),on=L.ski===o.key;return `<button class="sk2" data-a="lvSki" data-k="${esc(o.key)}" aria-pressed="${on}" ${ok?'':'disabled'}><span style="flex:1;text-align:left">${esc(o.name)}</span><span class="mute" style="font-size:13px">${RNAME[o.r]}${ok?' → <b style="color:'+(on?'var(--gold-ink)':'var(--ink)')+'">'+RNAME[o.r+1]+'</b>':''}</span></button>`}).join('')}</section>`;
+ }
+ if(st==='boosts'){
+  h+=`<section class="card" style="gap:8px"><span class="lab">Attribute boosts</span><div class="mute" style="font-size:13px">Choose four different attributes. One that's already +4 or higher needs two boosts to go up: the first counts as half (+½).</div><div class="attrs" style="grid-template-columns:repeat(3,minmax(0,1fr))">${ATTRS.map(a=>{const on=L.boosts.includes(a),v=c.attrs[a],part=c.partial&&c.partial[a];const nv=!on?null:v>=4?(part?sg(v+1):sg(v)+'½'):sg(v+1);return `<button class="boost" data-a="lvBoost" data-k="${a}" aria-pressed="${on}"><span class="mute" style="font-size:12px;font-weight:600">${ANAME[a]}</span><b style="font-size:20px">${sg(v)}${part?'½':''}${on?' → '+nv:''}</b></button>`}).join('')}</div><div class="mute" style="font-size:13px">${L.boosts.length} of 4 chosen</div></section>`;
+ }
+ if(st==='spells'){
+  const sug=slotSuggest(c,L.to);
+  h+=`<section class="card" style="gap:8px"><span class="lab">Spell slots per day</span><div class="mute" style="font-size:13px">${sug?'Filled in from the standard '+esc(c.cls)+' table. Check them against your class.':'Path-Doer has no standard table for this class. Fill in your slots.'}</div><div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(80px,1fr))">${[1,2,3,4,5,6,7,8,9,10].map(r=>{const cur=(c.spell.slots[r]||{}).max||0;return `<label class="fld"><span>Rank ${r}${cur!==num(L.slots[r])?' <b style="color:var(--gold)">(was '+cur+')</b>':''}</span><input class="in" type="number" inputmode="numeric" min="0" data-ui="lvSlot" data-r="${r}" value="${num(L.slots[r])}"></label>`}).join('')}</div><button class="btn line sm" style="align-self:flex-start" data-a="tab" data-v="rules" data-lk="spell">Find new spells in the library</button></section>`;
+ }
+ if(st==='review'){
+  const after=applyLvl(c),s0=stats(c),s1=stats(after);const d=[];
+  const cmp=(l,a,b,f=x=>x)=>{if(a!==b)d.push([l,f(a),f(b)])};
+  cmp('Max HP',s0.maxHP,s1.maxHP);cmp('AC',s0.ac.v,s1.ac.v);cmp('Fortitude',s0.fort.v,s1.fort.v,sg);cmp('Reflex',s0.ref.v,s1.ref.v,sg);cmp('Will',s0.will.v,s1.will.v,sg);cmp('Perception',s0.per.v,s1.per.v,sg);cmp('Class DC',s0.classDC.v,s1.classDC.v);
+  if(s0.spAtk&&s1.spAtk){cmp('Spell attack',s0.spAtk.v,s1.spAtk.v,sg);cmp('Spell DC',s0.spDC.v,s1.spDC.v)}
+  s0.strikes.forEach((x,i)=>{const y=s1.strikes[i];if(y)cmp(x.w.name,x.a[0],y.a[0],sg)});
+  s0.skills.forEach((x,i)=>cmp(cap(x.k),x.v,s1.skills[i].v,sg));
+  ATTRS.forEach(a=>cmp(ANAME[a],c.attrs[a],after.attrs[a],sg));
+  const nf=after.feats.slice(c.feats.length).map(f=>f.name);const todo=lvTodo(c);
+  h+=`<section class="card" style="gap:6px"><span class="lab">What changes</span>${d.length?`<div class="meta">${d.map(([l,a,b])=>`<div class="mk">${esc(l)}</div><div>${esc(a)} → <b style="color:var(--blue)">${esc(b)}</b></div>`).join('')}</div>`:''}${nf.length?`<div style="font-size:14px"><span class="mute">New:</span> ${esc(nf.join(', '))}</div>`:''}</section>
+  ${todo.length?`<section class="banner"><div><b>Not chosen yet</b><div class="mute" style="font-size:13px">${esc(todo.join(' · '))}. You can confirm anyway and finish these later.</div></div></section>`:''}`;
+ }
+ const last=L.step===steps.length-1;
+ h+=`<div class="lvnav"><button class="btn line" style="flex:1" data-a="lvGo" data-i="${L.step-1}" ${L.step?'':'disabled'}>Back</button>${last?`<button class="btn gold" style="flex:2" data-a="lvDone">Confirm level ${L.to}</button>`:`<button class="btn gold" style="flex:2" data-a="lvGo" data-i="${L.step+1}">Next: ${STEPN[steps[L.step+1]]}</button>`}</div></div>`;
+ return h;
+}
+function vPick(c){
+ const sl=S.ov.pick,L=c.lvl;if(!L)return '';
+ const list=featCands(c,sl,L.to,S.pq||'');
+ return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="${SLOTN[sl]}"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">${SLOTN[sl]}</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
+ <input class="in" id="pq" data-ui="pq" placeholder="Search feats" value="${esc(S.pq||'')}" aria-label="Search feats" autocomplete="off">
+ <div class="mute" style="font-size:12px">${sl==='cls'?'Your class feats and archetype feats':sl==='anc'?'Feats for your ancestry and heritage':sl==='gen'?'General feats (skill feats count too)':'Skill feats'} up to level ${L.to}. Tap one to choose it.</div>
+ <div id="pqlist" style="display:flex;flex-direction:column;gap:6px">${pickRows(c,list,sl)}</div></div></div>`;
+}
+function pickRows(c,list,sl){return list.length?list.map(({e,have})=>{const w=prereqWarn(c,e),pr=((e.m||[]).find(x=>x[0]==='Prerequisites')||[])[1];return `<button class="lrow" data-a="lvChoose" data-s="${sl}" data-id="${e.i}"${have?' style="opacity:.6"':''}><div style="flex:1;min-width:0"><div class="row" style="gap:6px;align-items:baseline"><b>${esc(e.n)}</b>${e.a&&ACTXT[e.a]?`<span style="color:var(--gold);font-size:12px">${ACTXT[e.a]}</span>`:''}</div>${pr?`<div style="font-size:12px;color:${w?'var(--gold)':'var(--mute)'}">Needs: ${esc(pr)}</div>`:''}<div class="snip">${esc(plain(e.d,120))}</div></div><div style="flex:none;text-align:right"><span class="mute" style="font-size:12px">Feat ${e.l}</span>${have?'<div class="mute" style="font-size:11px">you have it</div>':''}${(e.tr||[]).includes('archetype')?'<div style="font-size:11px;color:var(--blue)">Archetype</div>':''}</div></button>`}).join(''):'<div class="card mute">No feats found.</div>'}
+function vPbUpdate(c){
+ return `<div class="list"><div class="row"><button class="btn line sm" data-a="lvBackFromPb" aria-label="Back">${ICON.back}</button><h1 class="serif" style="font-size:24px">Update ${esc(c.name)} from Pathbuilder</h1></div>
+ <div class="card"><div class="mute" style="font-size:14px">Paste a fresh Pathbuilder export (Menu › Export › Export JSON). Your build (level, attributes, proficiencies, feats, weapons, armor and spells) is replaced. Your HP, conditions, effects, gear, sections, money, notes and favourites stay as they are.</div>
+ <textarea class="in" id="pbText2" rows="7" placeholder='{"success":true,"build":{...}}'></textarea>
+ <label class="btn line" style="cursor:pointer">Choose a .json file<input type="file" id="pbFile2" accept=".json,.txt,application/json" style="display:none"></label>
+ ${S.pbErr?`<div style="color:var(--red)">${esc(S.pbErr)}</div>`:''}
+ <button class="btn gold" data-a="pbApply">Update ${esc(c.name)}</button><div class="mute" style="font-size:13px">You can undo this afterwards from the Sheet.</div></div></div>`;
+}
+function mergePB(c,text){
+ const n=fromPB(text);const keep=['id','temp','conds','effects','combat','items','sections','stores','money','notes','ui','favs','hero'];
+ for(const k of keep)n[k]=clone(c[k]);
+ const mx=maxHP(n,0);n.hp=c.hp==null?null:Math.min(c.hp,mx);
+ n.shield.hp=Math.min(n.shield.max,c.shield&&c.shield.on?c.shield.hp:n.shield.max);
+ n.focus.cur=Math.min(n.focus.max,c.focus?c.focus.cur:n.focus.max);
+ for(const r in n.spell.slots){const old=(c.spell.slots||{})[r];if(old)n.spell.slots[r].used=Math.min(old.used||0,n.spell.slots[r].max)}
+ if(!n.languages)n.languages=c.languages;
+ return n;
+}
 
 /* ---------- edit form ---------- */
 function sel(path,val,opts,attrs=''){return `<select class="in" data-d="${path}" ${attrs}>${opts.map(([v,l])=>`<option value="${esc(v)}" ${String(v)===String(val)?'selected':''}>${esc(l)}</option>`).join('')}</select>`}
@@ -959,6 +1122,22 @@ const A={
  addFeat(){const c=cur(),n=$('#nfName').value.trim();if(!n)return toast('Give the feat a name');c.feats.push({name:n,type:$('#nfType').value,level:num($('#nfLvl').value,''),text:$('#nfText').value.trim()});S.addOpen='feat';save(c);toast('Added')},
  delFeat(e){const c=cur();c.feats.splice(num(e.dataset.i),1);save(c)},
  bulkInfo(){S.ov='bulkInfo'},
+ lvOpen(){const c=cur();if(!c)return;if(!c.lvl&&c.level>=20)return toast('Level 20 is the highest level');if(!c.lvl){lvInit(c);save(c)}S.view='lvl';scrollTo(0,0)},
+ lvClose(){S.view='char';S.tab='sheet';const c=cur();if(c&&c.lvl)toast('Progress kept. Continue any time from the Sheet.')},
+ lvGo(e){const c=cur();c.lvl.step=num(e.dataset.i);save(c);scrollTo(0,0)},
+ lvPick(e){S.ov={pick:e.dataset.s};S.pq=''},
+ lvChoose(e){const c=cur();c.lvl.picks[e.dataset.s]=e.dataset.id;S.ov=null;save(c)},
+ lvProfOff(e){const c=cur();delete c.lvl.prof[e.dataset.k];save(c)},
+ lvProfAdd(){const c=cur(),k=$('#lvPK').value,r=num($('#lvPR').value);if(r<=profGet(c,k))return toast('That is not higher than now');c.lvl.prof=c.lvl.prof||{};c.lvl.prof[k]=r;S.lvMore=false;save(c)},
+ lvSki(e){const c=cur(),k=e.dataset.k;c.lvl.ski=c.lvl.ski===k?'':k;save(c)},
+ lvBoost(e){const c=cur(),a=e.dataset.k,b=c.lvl.boosts;const i=b.indexOf(a);if(i>=0)b.splice(i,1);else if(b.length<4)b.push(a);else return toast('Four boosts chosen. Tap one to remove it first.');save(c)},
+ lvDone(){const c=cur();const todo=lvTodo(c),prev=stripSnap(c),n=applyLvl(c);n.lvlUndo={kind:'lvl',snap:prev};if(todo.length)n.lvlTodo=todo;else delete n.lvlTodo;S.chars[n.id]=n;save(n,true);S.view='char';S.tab='sheet';S.stab='skills';scrollTo(0,0);toast(n.name+' is now level '+n.level+'!')},
+ lvTodoDone(){const c=cur();delete c.lvlTodo;save(c)},
+ lvUndoAsk(){S.ov='lvUndoAsk'},
+ lvUndo(){const c=cur();if(!c.lvlUndo)return;const live=['hp','temp','conds','effects','combat','items','sections','stores','money','notes','languages','ui','favs','hero'];const r=clone(c.lvlUndo.snap);for(const k of live)r[k]=clone(c[k]);const mx=maxHP(r,0);if(r.hp!=null)r.hp=Math.min(r.hp,mx);r.id=c.id;S.chars[c.id]=r;S.ov=null;save(r,true);toast('Undone')},
+ pbUpdate(){S.view='pbUpdate';S.pbErr=''},
+ lvBackFromPb(){const c=cur();S.view=c&&c.lvl?'lvl':'char';S.pbErr=''},
+ pbApply(){const c=cur();try{const prev=stripSnap(c),n=mergePB(c,$('#pbText2').value);n.lvlUndo={kind:'pb',snap:prev};delete n.lvl;delete n.lvlTodo;S.chars[c.id]=n;save(n,true);S.view='char';S.tab='sheet';S.pbErr='';toast(n.name+' updated from Pathbuilder')}catch(err){S.pbErr=err.message}},
  export(){S.ov='export'},
  async copyExport(){try{await navigator.clipboard.writeText(exportText());toast('Copied')}catch(e){const t=$('#expText');if(t){t.focus();t.select()}toast('Select the text and copy it')}},
  loginMode(e){S.loginMode=e.dataset.v;S.loginMsg=''},
@@ -1024,6 +1203,7 @@ document.addEventListener('input',e=>{
  const t=e.target;
  if(t.dataset.ui==='amount'){S.amount=Math.max(0,num(t.value));const b=document.querySelector('[data-a="block"]');if(b){const c=cur();b.textContent='Block: each takes '+Math.max(0,S.amount-c.shield.hard)}}
  if(t.dataset.ui==='rq'){S.rq=t.value;const l=$('#rlist');if(l)l.innerHTML=libResults(cur())}
+ if(t.dataset.ui==='pq'){S.pq=t.value;const c=cur(),l=$('#pqlist');if(l&&c&&c.lvl)l.innerHTML=pickRows(c,featCands(c,S.ov.pick,c.lvl.to,S.pq),S.ov.pick)}
  if(t.dataset.ui==='lmin'||t.dataset.ui==='lmax'){S.lf[t.dataset.ui]=t.value.trim();saveLF();const l=$('#rlist');if(l)l.innerHTML=libResults(cur())}
  if(t.dataset.ui==='ovq'){S.ovq=t.value;const q=S.ovq.trim().toLowerCase();$('#ovlist').innerHTML=ovList(Object.keys(CONDS).filter(k=>!q||k.includes(q)))}
  if(t.dataset.f&&t.tagName==='TEXTAREA'){const c=cur();setPath(c,t.dataset.f,t.value);save(c)}
@@ -1031,6 +1211,8 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
  const t=e.target;
  if(t.id==='pbFile'&&t.files[0]){t.files[0].text().then(x=>{$('#pbText').value=x;A.doImport();render(true)});return}
+ if(t.dataset.ui==='lvSlot'){const c=cur();if(c&&c.lvl){c.lvl.slots[t.dataset.r]=Math.max(0,num(t.value));save(c)}return}
+ if(t.id==='pbFile2'&&t.files[0]){t.files[0].text().then(x=>{$('#pbText2').value=x});return}
  if(t.dataset.ui==='lr'){S.lf.r=t.value;saveLF();render(true);return}
  if(t.dataset.ui==='effDur'){S.effD[t.dataset.key]=t.value;return}
  if(t.dataset.f&&t.tagName!=='TEXTAREA'){const c=cur();setPath(c,t.dataset.f,t.type==='number'?num(t.value):t.value);save(c)}
@@ -1038,7 +1220,7 @@ document.addEventListener('change',e=>{
   if(/^spell\.slots\.\d+\.max$/.test(t.dataset.d)){const r=t.dataset.d.split('.')[2];S.draft.spell.slots[r]=S.draft.spell.slots[r]||{max:0,used:0}}
   setPath(S.draft,t.dataset.d,v);if(t.dataset.r)render(true)}
 });
-document.addEventListener('toggle',e=>{if(e.target.id==='storeD')S.storeOpen=e.target.open;if(e.target.id==='moreF')S.moreF=e.target.open},true);
+document.addEventListener('toggle',e=>{if(e.target.id==='storeD')S.storeOpen=e.target.open;if(e.target.id==='moreF')S.moreF=e.target.open;if(e.target.id==='lvMore')S.lvMore=e.target.open},true);
 document.addEventListener('submit',e=>{if(e.target.id==='loginForm'){e.preventDefault();doLogin()}});
 document.addEventListener('focusout',()=>setTimeout(()=>{if(needRender&&!busyField())render()},0));
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.ov){S.ov=null;render(true)}if(e.key==='Enter'&&e.target.id==='amt'){e.target.blur()}});

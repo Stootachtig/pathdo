@@ -352,6 +352,11 @@ for pack, kind, pre in [('ancestries', 'ancestry', 'an'), ('heritages', 'heritag
             add_meta(e, [('Hit Points', s.get('hp')), ('Size', ', '.join(s.get('size', [])) if isinstance(s.get('size'), list) else s.get('size')), ('Speed', f"{s.get('speed')} ft" if s.get('speed') else '')])
         if kind == 'class':
             add_meta(e, [('Hit Points', f"{s.get('hp')} + Con per level" if s.get('hp') else '')])
+            lv = lambda k: (s.get(k) or {}).get('value') or []
+            e['prog'] = {'hp': s.get('hp'), 'key': (s.get('keyAbility') or {}).get('value') or [],
+                         'anc': lv('ancestryFeatLevels'), 'cls': lv('classFeatLevels'), 'gen': lv('generalFeatLevels'),
+                         'skf': lv('skillFeatLevels'), 'ski': lv('skillIncreaseLevels'),
+                         'ft': sorted([[it.get('level', 1), it.get('name', '')] for it in (s.get('items') or {}).values() if it.get('name')])}
         if kind == 'heritage' and (s.get('ancestry') or {}).get('name'):
             add_meta(e, [('Ancestry', s['ancestry']['name'])])
         lib['options'].append(e)

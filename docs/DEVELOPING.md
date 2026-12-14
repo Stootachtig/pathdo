@@ -153,7 +153,8 @@ docker compose exec app node server/admin.js delete-user <username>             
 | Library | `loadLib()` fetches `lib/*.json` in parallel; `libSearch()` scores matches (exact > prefix > word prefix > substring > traits > one typo); `md()` renders the description mini-markup safely |
 | Character model | `blank()` is the schema with defaults; `fix()` fills in missing fields and migrates older data (run on every loaded character) |
 | Rules engine | `mods()` applies bonus and penalty stacking (status, circumstance and item; the highest of each type counts, bonuses and penalties are counted separately); `stats()` derives AC, saves, Perception, skills, strikes with multiple attack penalty, max HP, speed, Bulk and actions per turn |
-| Import / export | `fromPB()` reads Pathbuilder 2e JSON exports; `importPD()` and `exportText()` handle the `{"format":"path-doer"}` export |
+| Import / export | `fromPB()` reads Pathbuilder 2e JSON exports; `importPD()` and `exportText()` handle the `{"format":"path-doer"}` export; `mergePB()` updates a build from a new Pathbuilder export while keeping live state |
+| Level-up | `lvPlan()` reads the class progression from the library (`prog` on class entries); `lvInit()` holds a draft in `character.lvl`; `applyLvl()` is a pure function used for both the review and confirming; `lvlUndo` keeps a snapshot for undo |
 | Storage | `connect()` chooses Claude db, own server (`connectServer()` / `serverCol()`) or `localStorage`; `save()` debounces, `flush()` writes, `onSnap()` merges incoming changes (skipping characters with an edit still on its way) |
 | Views | `vList`, `vChar`, `vPlay`, `vSheet`, `vRules`, `vEdit`, `vImport`, `vLogin`, `vOverlay`, `vLibCard`: functions that return HTML strings; `render()` replaces `#app` and `#sheet` (overlays) |
 | Actions | `const A = {…}`: one handler per `data-a="…"` attribute, called by a single delegated click listener; after each action the page re-renders |
@@ -208,6 +209,7 @@ Entry format (short keys to keep the files small):
 i id · n name · k kind · l level/rank · r rarity (absent = common) · tr traits[] · a actions ('1','2','3','r','f','1-3')
 c category · s source book · d description (mini-markup) · m [[label, value], …] details
 b Bulk (items) · tt traditions (spells) · fx {mods: [{type, tg, v: [[minRank, value], …]}], dur} (buff spells with numeric effects)
+prog {hp, key, anc, cls, gen, skf, ski, ft: [[level, feature name], …]} (classes: feat and skill increase levels, class features)
 ```
 
 The builder also turns Foundry's inline syntax into plain text: `@UUID`, `@Check`, `@Damage` (including level-scaling formulas), `@Template`, `[[/r …]]` and action glyphs.
@@ -255,6 +257,7 @@ pip install playwright && python -m playwright install chromium
 | `test_effects.py` | Shield buttons, buff effects and bonus stacking, favourites |
 | `test_gear.py` | Gear sections, storage spots and Bulk, pinned gear, migration of old data |
 | `test_library.py` | Library search (including typos), filters, cards, adding to the character, applying effects, Pathbuilder enrichment, the device-only fallback |
+| `test_levelup.py` | Level-up guide: plan per class, HP, feat pickers, proficiency suggestions, skill increase, partial boosts, drafts, to-dos, undo, update from Pathbuilder |
 | `test_server.py` | The real container stack: accounts, invite code, sync between two browsers, export and import, user isolation, restart persistence, admin CLI |
 
 Run the front-end tests against a static server:
@@ -287,7 +290,8 @@ Optional environment variables: `APP_URL`, `SERVER_URL`, `COMPOSE_DIR`, `OUT_DIR
 - Sync is polling-based (15 s); live push (SSE or websockets) would make it instant.
 - Last writer wins per character; there's no merge of edits made at the same moment.
 - Pathbuilder exports don't include armor penalties or item Bulk; players check these under Edit after importing.
-- Planned (step 3): a guided level-up, a rest button (restore HP, slots and daily items), and more rules automation.
+- Level-up guide: proficiency upgrades are suggested by reading the class feature text (the dataset has no structured data for them), so players confirm them. Feat prerequisites are only checked for skill ranks.
+- Planned: a rest button (restore HP, slots and daily items) and more rules automation.
 
 ## 12. Licensing
 
