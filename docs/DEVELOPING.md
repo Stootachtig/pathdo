@@ -172,6 +172,7 @@ docker compose exec app node server/admin.js remove-admin <username>
 | Rules engine | `mods()` applies bonus and penalty stacking (status, circumstance and item; the highest of each type counts, bonuses and penalties are counted separately); `stats()` derives AC, saves, Perception, skills, strikes with multiple attack penalty, max HP, speed, Bulk and actions per turn |
 | Import / export | `fromPB()` reads Pathbuilder 2e JSON exports; `importPD()` and `exportText()` handle the `{"format":"path-doer"}` export; `mergePB()` updates a build from a new Pathbuilder export while keeping live state |
 | Character creator | `vCreate()` steps through a draft character (`draft: true`, choices in `cr`); `buildChar()` is a pure function that turns the choices into a full level 1 character, used for the review and for Create; `crAttrs()` applies boosts and flaws; `libWeapon()` turns a library weapon into a Strike |
+| Spells from choices | `grantSources()` collects feats, heritage and background with library `gs`; `grantState()` decides what's still open; `addGrantSpell()` files a spell in the right group and raises the focus pool; `archInfo()` derives archetype slots and proficiency from the Basic/Expert/Master Spellcasting feats; `spellProf()` is the single Remaster spell proficiency (highest of class, archetype, innate); `syncGrantTodo()` keeps one checklist line in step |
 | Level-up | `lvPlan()` reads the class progression from the library (`prog` on class entries); `lvInit()` holds a draft in `character.lvl`; `applyLvl()` is a pure function used for both the review and confirming; `lvlUndo` keeps a snapshot for undo |
 | Storage | `connect()` chooses Claude db, own server (`connectServer()` / `serverCol()`) or `localStorage`; `save()` debounces, `flush()` writes, `onSnap()` merges incoming changes (skipping characters with an edit still on its way) |
 | Views | `vList`, `vChar`, `vPlay`, `vSheet`, `vRules`, `vEdit`, `vImport`, `vLogin`, `vOverlay`, `vLibCard`: functions that return HTML strings; `render()` replaces `#app` and `#sheet` (overlays) |
@@ -197,7 +198,11 @@ Conventions:
   armor: {name, cat, ac, dexCap, pot, res, check, spd, str},
   shield: {on, name, ac, hard, max, bt, hp},
   weapons: [{name, cat, attr, die, striking, pot, dtype, dmgAttr, agile, traits, extra, dmgBonus, rank?}],
-  spell: {on, trad, attr, rank, slots: {1: {max, used}}, list: [{name, rank, lib?}]},
+  spell: {on, trad, attr, rank, slots: {1: {max, used}},
+          list: [{name, rank, lib?, src?, g?: 'focus'|'innate'|'x', per?: 'day'|'will', used?}],
+          x?: {of, trad, attr, used: {rank: 0|1}},   // archetype spellcasting (slots computed from feats)
+          done?: [source names marked "Not needed"]},
+  focus: {max, cur, src?: [sources that raised the pool]},
   focus: {max, cur}, hero,
   conds: [{k, v}], effects: [{id, key, name, mods: [{type, amt, tg}], until, left}],
   combat: {round, used: [bool], reaction, raised},
@@ -228,6 +233,7 @@ i id · n name · k kind · l level/rank · r rarity (absent = common) · tr tra
 c category · s source book · d description (mini-markup) · m [[label, value], …] details
 b Bulk (items) · tt traditions (spells) · fx {mods: [{type, tg, v: [[minRank, value], …]}], dur} (buff spells with numeric effects)
 prog {hp, key, anc, cls, gen, skf, ski, ft: [[level, feature name], …]} (classes: feat and skill increase levels, class features)
+gs {sp: [spell ids], innate, per, focus, list, pick: {n, c, tt}, arch: {step: dedication|basic|expert|master, of, trad, attr}} (feats, heritages, backgrounds and class features that give spells; read from the description text and its spell links)
 start {att, def, sav, per, sk, add, cast} (classes: level 1 proficiencies, trained skills, extra skill count, spellcasting)
 anc {hp, speed, size, b: [[options], …], f: [flaws], lang, addl} (ancestries) · her (heritages: ancestry name or '*' for versatile)
 bg {b: [[options], …], sk, lore, feat} (backgrounds) · w {die, dice, dt, cat, range} (weapons) · ar {ac, dex, check, spd, str, cat} (armor) · sh [ac, hardness, hp, broken threshold] (shields)
@@ -281,6 +287,7 @@ pip install playwright && python -m playwright install chromium
 | `test_gear.py` | Gear sections, storage spots and Bulk, pinned gear, migration of old data |
 | `test_library.py` | Library search (including typos), filters, cards, adding to the character, applying effects, Pathbuilder enrichment, the device-only fallback |
 | `test_creator.py` | Level 1 character creator: ancestry/heritage/background/class pickers, boosts and flaws, skills count, background feat, spells, gear with money, drafts across reloads, review numbers |
+| `test_grants.py` | Spells from feats and other choices: checklist line, "Spells from your choices" card, innate cantrip pick (heritage and ancestry feat), once-per-day innate spell and Play count, focus spell raising focus points, archetype spellcasting set-up and slots from Basic Spellcasting, Not needed |
 | `test_spells.py` | Per-class spell counts (repertoire, spellbook, familiar, dirge, prepared casters), spells-per-day tables, new spells during level-up and the checklist line for unpicked spells |
 | `test_levelup.py` | Level-up guide: plan per class, HP, feat pickers, proficiency suggestions, skill increase, partial boosts, drafts, to-dos, undo, update from Pathbuilder |
 | `test_server.py` | The real container stack: accounts, invite code, sync between two browsers, export and import, user isolation, restart persistence, admin CLI |

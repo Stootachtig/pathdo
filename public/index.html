@@ -373,6 +373,7 @@ function stats(c){
  out.skills=SKILLS.map(([k,at])=>{const r=c.prof.skills[k]||0;let b=P(c,r)+a[at];if(ARMOR_PEN.includes(k)&&c.armor.check&&armorBlocks(c))b+=c.armor.check;return {k,at,r,...mk(b,['check','skill',at,'sk:'+k])}});
  out.lores=c.lores.map(l=>({k:l.name,at:'int',r:l.rank,...mk(P(c,l.rank)+a.int,['check','skill','int'])}));
  if(c.spell.on){const sa=c.spell.attr;out.spAtk=mk(P(c,c.spell.rank)+a[sa],['check','atk',sa]);out.spDC=mk(10+P(c,c.spell.rank)+a[sa],['check',sa])}
+ {const pr=spellProf(c);out.spG={};for(const [g,at] of [['innate','cha'],['x',(c.spell.x&&c.spell.x.attr)||'cha'],['focus',c.spell.on?c.spell.attr:'cha']])out.spG[g]={atk:mk(P(c,pr)+a[at],['check','atk',at]),dc:mk(10+P(c,pr)+a[at],['check',at]),at}}
  out.strikes=c.weapons.map(w=>{
   const at=w.attr==='fin'?(a.dex>a.str?'dex':'str'):w.attr;
   const wr=(w.rank===''||w.rank==null)?(c.prof[w.cat]||0):num(w.rank);
@@ -688,6 +689,39 @@ async function admLoad(){const D=S.adm=S.adm||{tab:'inv'};D.err='';
  try{const [a,b]=await Promise.all([api('GET','/api/admin/invites'),api('GET','/api/admin/users')]);D.invites=a.invites;D.days=a.days;D.users=b.users}
  catch(e){D.err=e.code==='server'&&/admin/i.test(e.message||'')?'You are no longer an admin.':(e.message||'Could not load.');if(/no longer an admin/.test(D.err))S.admin=false}}
 async function copyText(t,msg){try{await navigator.clipboard.writeText(t);toast(msg||'Copied')}catch(e){toast('Copy failed: select the text and copy it')}}
+function spRow(sp,i,extra){const le=sp.lib?LIB.byId[sp.lib]:libFind(sp.name,['spell']);
+ return `<div class="item">${le?`<button style="flex:1;text-align:left;min-height:40px;min-width:0" data-a="libOpen" data-id="${le.i}"><b>${esc(sp.name)}</b>${le.a&&ACTXT[le.a]?` <span style="color:var(--gold);font-size:12px">${ACTXT[le.a]}</span>`:''}${sp.src&&sp.g!=='x'?` <span class="mute" style="font-size:12px">· ${esc(sp.src)}</span>`:''}<div class="mute" style="font-size:12px">${esc(plain(le.d,80))}</div></button>`:`<span style="flex:1;font-weight:600">${esc(sp.name)}</span>`}${extra||''}<button class="qty" data-a="delSpell" data-i="${i}" aria-label="Remove ${esc(sp.name)}"><span style="width:34px;height:34px;border-radius:9px;background:var(--card2);display:flex;align-items:center;justify-content:center">${ICON.x}</span></button></div>`}
+function vGrants(c){const GP=pendingGrants(c);if(!GP.length)return '';
+ let h=`<section class="card" style="gap:10px;border:1px solid var(--gold)"><div><span class="lab" style="color:var(--gold)">Spells from your choices</span><div class="mute" style="font-size:13px">These give you spells. Add them, or tap "Not needed" if they don't apply.</div></div>`;
+ for(const s of GP){const st=grantState(c,s);
+  h+=`<div style="display:flex;flex-direction:column;gap:6px;padding-top:8px;border-top:1px solid var(--line)"><div class="row" style="justify-content:space-between;gap:8px"><button style="text-align:left;min-height:36px" data-a="libOpen" data-id="${s.e.i}"><b>${esc(s.e.n)}</b> <span class="mute" style="font-size:12px">${esc(s.label)}</span><div style="font-size:12px;color:var(--gold)">${esc(grantKind(c,st))}</div></button><button class="btn line sm" style="flex:none" data-a="grantDone" data-src="${esc(s.e.n)}">Not needed</button></div>`;
+  if(st.archSetup)h+=`<button class="btn gold" data-a="archSetup" data-src="${esc(s.e.n)}">Set up ${esc(st.g.arch.of)} archetype spells</button>`;
+  else{
+   for(const id of st.missing){const e=LIB.byId[id];h+=`<div class="irow"><button style="flex:1;text-align:left;min-height:40px" data-a="libOpen" data-id="${id}"><b>${esc(e.n)}</b> <span class="mute" style="font-size:12px">${esc(lvLabel(e))}</span></button><button class="btn line sm" data-a="grantAdd" data-src="${esc(s.e.n)}" data-id="${id}">+ Add</button></div>`}
+   if(st.pickLeft)h+=`<div class="row" style="justify-content:space-between;gap:8px"><span style="font-size:14px">${esc(pickText(st.pick))}${st.pick.n>1&&st.pickLeft<st.pick.n?' ('+st.pickLeft+' left)':''}</span><button class="btn gold sm" data-a="grantPick" data-src="${esc(s.e.n)}">Pick</button></div>`}
+  h+=`</div>`}
+ return h+'</section>'}
+function vSpellGroups(c,s){let h='';const L=c.spell.list.map((sp,i)=>[sp,i]);
+ const ai=archInfo(c);
+ if(ai){const x=ai.x,G=s.spG.x,ranks=Object.keys(ai.slots).map(Number).sort((a,b)=>a-b);
+  h+=`<section class="card" style="gap:8px"><div class="row" style="justify-content:space-between;gap:8px"><span class="lab">${esc(x.of)} archetype${x.trad?' · '+esc(cap(x.trad)):''}</span><span>Attack <b>${sg(G.atk.v)}</b> · DC <b>${G.dc.v}</b></span></div>`;
+  if(!x.trad)h+=`<div class="fld"><span>Tradition</span><div class="kinds" style="flex-wrap:wrap">${TRADS.map(t=>`<button class="pick sm" data-a="archTrad" data-v="${t}">${cap(t)}</button>`).join('')}</div></div>`;
+  for(const r of ranks){const used=Math.min((x.used||{})[r]||0,ai.slots[r]);h+=`<div class="row" style="justify-content:space-between"><span style="width:64px;font-weight:600">Rank ${r}</span><div class="dots" style="flex:1"><button class="dot ${used?'':'on'}" data-a="archSlot" data-r="${r}" aria-label="Archetype rank ${r} slot"></button></div><span class="mute" style="font-size:12px">${1-used}/1</span></div>`}
+  h+=`<div class="mute" style="font-size:13px">${ranks.length?'Slots come from your '+esc(x.of)+' spellcasting feats and grow as you level.':'Spell slots start with Basic '+esc(x.of)+' Spellcasting (from level 4).'} Uses ${ANAME[x.attr]||'your key attribute'}.</div>`;
+  for(const [sp,i] of L)if(sp.g==='x')h+=spRow(sp,i);
+  h+=`<button class="btn line sm" style="align-self:flex-start" data-a="grantPick" data-src="#x">+ Add ${esc(x.of)} spell</button></section>`}
+ const F=L.filter(([sp])=>sp.g==='focus');
+ if(F.length){h+=`<section class="card" style="gap:8px"><div class="row" style="justify-content:space-between"><span class="lab">Focus spells</span><span>Focus points <b>${c.focus.cur}/${c.focus.max}</b></span></div><div class="mute" style="font-size:13px">Each cast costs 1 focus point. Refocus to get one back.</div>`;for(const [sp,i] of F)h+=spRow(sp,i);h+=`</section>`}
+ const I=L.filter(([sp])=>sp.g==='innate');
+ if(I.length){const G=s.spG.innate;h+=`<section class="card" style="gap:8px"><div class="row" style="justify-content:space-between;gap:8px"><span class="lab">Innate spells</span><span>Attack <b>${sg(G.atk.v)}</b> · DC <b>${G.dc.v}</b></span></div><div class="mute" style="font-size:13px">Uses Charisma unless the feat says otherwise. Once-per-day spells come back after your daily preparations.</div>`;
+  for(const [sp,i] of I)h+=spRow(sp,i,sp.per==='will'||sp.rank===0?`<span class="mute" style="font-size:12px;flex:none;padding:0 6px">At will</span>`:`<button class="pick sm" style="flex:none" data-a="innUse" data-i="${i}" aria-pressed="${!!sp.used}">${sp.used?'Used today':'1 per day'}</button>`);
+  h+=`</section>`}
+ return h}
+function grantRows(c){const o=S.ov,q=norm(S.sq||''),x=c.spell.x;
+ const tt=o.src==='#x'?(x&&x.trad)||'':o.tt||'',kind=o.src==='#x'?(o.c||'cantrip'):o.c;
+ const have=new Set(c.spell.list.map(y=>y.lib).filter(Boolean));
+ const list=LIB.all.filter(e=>e.k==='spell'&&(kind==='any'?(e.c==='cantrip'||e.c==='spell'):e.c===kind)&&(!tt||kind==='focus'||(e.tt||[]).includes(tt))&&!have.has(e.i)&&(!q||e._n.includes(q)||e._w.some(w=>w.startsWith(q)))).sort((a,b)=>(a.r?1:0)-(b.r?1:0)||(a.l-b.l)||a.n.localeCompare(b.n)).slice(0,150);
+ return list.map(e=>`<button class="lrow" data-a="grantPickAdd" data-id="${e.i}"><div style="flex:1;min-width:0"><div class="row" style="gap:6px;align-items:baseline"><b>${esc(e.n)}</b><span class="mute" style="font-size:12px">${esc(lvLabel(e))}</span>${e.r?`<span class="mute" style="font-size:11px">${cap(e.r)}</span>`:''}</div><div class="snip">${esc(plain(e.d,110))}</div></div></button>`).join('')||'<div class="card mute">Nothing found.</div>'}
 function vImport(){
  return `<div class="list"><div class="row"><button class="btn line sm" data-a="toList" aria-label="Back">${ICON.back}</button><h1 class="serif" style="font-size:26px">Import characters</h1></div>
  <div class="card"><div class="mute" style="font-size:14px">Paste a Pathbuilder export or a Path-Doer export, or choose the file.</div><div class="lab">From Pathbuilder</div><ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px"><li>In Pathbuilder 2e, open your character's menu and choose <b>Export</b>, then <b>Export JSON</b>.</li><li>Open the link it gives you. You'll see a page of text.</li><li>Copy all of it and paste it below, or save it as a file and choose the file.</li></ol></div>
@@ -710,7 +744,7 @@ function vChar(c){
  for(const x of Object.values(S.chars).filter(x=>!x.draft).sort((a,b)=>a.name.localeCompare(b.name))){const [bg,fg]=avc(x.id);side+=`<button class="sbtn" data-a="open" data-id="${esc(x.id)}" aria-current="${x.id===c.id}"><span class="av" style="width:36px;height:36px;border-radius:10px;font-size:13px;background:${bg};color:${fg}">${esc(initials(x.name))}</span><span><span style="display:block;font-weight:600;font-size:14px">${esc(x.name)}</span><span class="mute" style="font-size:12px">${esc(x.cls)} ${x.level}</span></span></button>`}
  side+=`<button class="btn dash sm" style="margin-top:6px" data-a="toList">All characters</button><div style="flex:1"></div><div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:2px">${tabs.map(([k,l])=>`<button class="snav" data-a="tab" data-v="${k}" ${S.tab===k?'aria-current="page"':''}>${l}</button>`).join('')}<button class="snav" data-a="lvOpen" ${c.level>=20&&!c.lvl?'disabled':''}>${c.lvl?'Continue level-up':'Level up'}</button><button class="snav" data-a="edit">Edit character</button></div>`;
  const body=S.tab==='play'?vPlay(c,s):S.tab==='sheet'?vSheet(c,s):vRules(c,false);
- if(S.tab==='sheet'&&['feats','spells'].includes(S.stab))loadLib();
+ if(S.tab==='sheet')loadLib();
  return `<div class="shell ${wide?'wide':''}"><aside class="side">${side}</aside><main class="main">${topBar(c,s)}${body}</main>${wide?`<aside class="rules-side">${vRules(c,true)}</aside>`:''}</div>
  <nav class="nav">${tabs.map(([k,l])=>`<button data-a="tab" data-v="${k}" ${S.tab===k?'aria-current="page"':''}>${ICON[k]}${l}</button>`).join('')}</nav>`;
 }
@@ -758,6 +792,8 @@ function vPlay(c,s){
  if(c.focus.max)h+=resBox('Focus points','focus',c.focus.cur,c.focus.max);
  h+=resBox('Hero points','hero',c.hero,3);
  if(c.spell.on){const sl=Object.entries(c.spell.slots).filter(([,v])=>v.max>0);h+=`<div class="card" style="padding:12px;gap:6px"><span class="lab">Spells</span><div style="font-size:14px">Attack <b>${sg(s.spAtk.v)}</b> · DC <b>${s.spDC.v}</b></div>${sl.length?`<div class="mute" style="font-size:12px">${sl.map(([r,v])=>'R'+r+': '+(v.max-v.used)+'/'+v.max).join(' · ')}</div>`:''}<button class="btn line sm" data-a="tab" data-v="sheet" data-st="spells">Spell slots</button></div>`}
+ {const inn=c.spell.list.filter(x=>x.g==='innate'&&x.per!=='will'&&x.rank>0),ai=archInfo(c),ar=ai?Object.keys(ai.slots):[];
+  if(inn.length||ar.length)h+=`<div class="card" style="padding:12px;gap:6px"><span class="lab">More spells</span>${inn.length?`<div style="font-size:14px">Innate: <b>${inn.filter(x=>!x.used).length}/${inn.length}</b> left today</div>`:''}${ar.length?`<div style="font-size:14px">${esc(ai.x.of)} slots: <b>${ar.filter(r=>!((ai.x.used||{})[r])).length}/${ar.length}</b></div>`:''}<button class="btn line sm" data-a="tab" data-v="sheet" data-st="spells">Spells</button></div>`}
  h+=`<div class="card" style="padding:12px;gap:4px"><span class="lab">Class DC</span><b style="font-size:20px;color:${mcol(s.classDC.m)}">${s.classDC.v}</b></div></section>`;
  return h;
 }
@@ -776,7 +812,7 @@ function vSheet(c,s){
  if(c.lvl)ban+=`<div class="banner"><div style="flex:1"><b>Level-up to ${c.lvl.to} in progress</b><div class="mute" style="font-size:13px">Pick up where you left off.</div></div><button class="btn gold sm" data-a="lvOpen">Continue</button></div>`;
  else if(c.todo&&c.todo.length){const kinds=new Set(c.todo.map(x=>x.kind));ban+=`<div class="banner" style="flex-direction:column;align-items:stretch;gap:6px"><b>${kinds.size>1?'To finish':kinds.has('create')?'Finish your character':'Finish level-up'}</b>${c.todo.map(x=>`<div class="todo"><button class="tick" data-a="todoTick" data-id="${esc(x.id)}" aria-label="Mark done: ${esc(x.t)}"></button><span style="flex:1">${esc(x.t)}</span>${x.go?`<button class="btn line sm" data-a="todoGo" data-id="${esc(x.id)}">${TODO_GO[x.go]||'Go'}</button>`:''}</div>`).join('')}</div>`}
  if(c.lvlUndo&&!c.lvl)ban+=`<div class="row mute" style="font-size:13px;justify-content:space-between;padding:0 4px"><span>${c.lvlUndo.kind==='pb'?'Updated from Pathbuilder':'Levelled up to '+c.level}</span><button class="btn line sm" data-a="lvUndoAsk">Undo</button></div>`;
- const tabs=[['skills','Skills'],['feats','Feats'],['gear','Gear']].concat(c.spell.on?[['spells','Spells']]:[]).concat([['notes','Notes']]);
+ const tabs=[['skills','Skills'],['feats','Feats'],['gear','Gear']].concat(spellsShown(c)?[['spells','Spells']]:[]).concat([['notes','Notes']]);
  let h=ban+`<section class="attrs">${ATTRS.map(k=>`<div><div class="mute" style="font-size:11px;font-weight:600">${ANAME[k]}</div><b style="font-size:19px">${sg(c.attrs[k])}</b>${c.partial&&c.partial[k]?'<div style="font-size:10px;color:var(--gold)">+½</div>':''}</div>`).join('')}</section>
  <div class="seg" role="group" aria-label="Sheet sections">${tabs.map(([k,l])=>`<button data-a="stab" data-v="${k}" aria-pressed="${st===k}">${l}</button>`).join('')}</div>`;
  if(st==='skills'){
@@ -806,14 +842,17 @@ function vSheet(c,s){
   ${c.stores.map(st=>{const t=b.per[st.id]||0,capT=num(st.cap)*10,full=capT&&t>capT;return `<button class="item" style="text-align:left;background:var(--card2);margin-top:8px;width:100%" data-a="storeEdit" data-id="${esc(st.id)}"><div style="flex:1"><b>${esc(st.name)}</b><div class="mute" style="font-size:12px">${esc(storeDesc(st))}</div></div><span style="font-size:13px;font-weight:600;color:${full?'var(--red)':'var(--ink)'}">${fmtB(t)||'0'}${capT?' / '+num(st.cap):''}${full?' · too full':''}</span></button>`}).join('')}
   <button class="btn dash sm" style="margin-top:8px" data-a="storeNew">+ Storage spot (bag, pouch, …)</button></details>`;
  }
- if(st==='spells'&&c.spell.on){
+ if(st==='spells'&&spellsShown(c)){
+  h+=vGrants(c);
+  if(c.spell.on){
   h+=`<section class="card"><div class="row" style="justify-content:space-between"><span class="lab">${esc(c.spell.trad||'Spellcasting')}</span><span>Attack <b>${sg(s.spAtk.v)}</b> · DC <b>${s.spDC.v}</b></span></div>`;
   const ranks=Object.keys(c.spell.slots).map(Number).filter(r=>c.spell.slots[r].max>0).sort((a,b)=>a-b);
   if(!ranks.length)h+=`<div class="mute">No spell slots set. Add them under Edit.</div>`;
   for(const r of ranks){const sl=c.spell.slots[r];let d='';for(let i=0;i<sl.max;i++)d+=`<button class="dot ${i<sl.max-sl.used?'on':''}" data-a="slot" data-r="${r}" data-i="${i}" aria-label="Rank ${r} slot ${i+1}"></button>`;h+=`<div class="row" style="justify-content:space-between"><span style="width:64px;font-weight:600">Rank ${r}</span><div class="dots" style="flex:1">${d}</div><span class="mute" style="font-size:12px">${sl.max-sl.used}/${sl.max}</span></div>`}
-  h+=`</section>`;
-  const byR={};c.spell.list.forEach((sp,i)=>{(byR[sp.rank]=byR[sp.rank]||[]).push([sp,i])});
-  for(const r of Object.keys(byR).sort((a,b)=>a-b)){h+=`<div class="lab" style="padding:4px 4px 0">${r==0?'Cantrips':'Rank '+r}</div>`;for(const [sp,i] of byR[r]){const le=sp.lib?LIB.byId[sp.lib]:libFind(sp.name,['spell']);h+=`<div class="item">${le?`<button style="flex:1;text-align:left;min-height:40px" data-a="libOpen" data-id="${le.i}"><b>${esc(sp.name)}</b>${le.a&&ACTXT[le.a]?` <span style="color:var(--gold);font-size:12px">${ACTXT[le.a]}</span>`:''}<div class="mute" style="font-size:12px">${esc(plain(le.d,80))}</div></button>`:`<span style="flex:1;font-weight:600">${esc(sp.name)}</span>`}<button class="qty" data-a="delSpell" data-i="${i}" aria-label="Remove ${esc(sp.name)}"><span style="width:34px;height:34px;border-radius:9px;background:var(--card2);display:flex;align-items:center;justify-content:center">${ICON.x}</span></button></div>`}}
+  h+=`</section>`;}
+  const byR={};c.spell.list.forEach((sp,i)=>{if(!sp.g)(byR[sp.rank]=byR[sp.rank]||[]).push([sp,i])});
+  for(const r of Object.keys(byR).sort((a,b)=>a-b)){h+=`<div class="lab" style="padding:4px 4px 0">${r==0?'Cantrips':'Rank '+r}</div>`;for(const [sp,i] of byR[r])h+=spRow(sp,i)}
+  h+=vSpellGroups(c,s);
   h+=`<details class="card" ${S.addOpen==='spell'?'open':''}><summary style="font-weight:600;cursor:pointer">+ Add spell</summary><div class="grid2" style="margin-top:10px"><label class="fld"><span>Name</span><input class="in" id="nsName"></label><label class="fld"><span>Rank (0 = cantrip)</span><input class="in" id="nsRank" type="number" inputmode="numeric" value="1"></label></div><button class="btn gold" style="margin-top:10px" data-a="addSpell">Add</button></details><button class="btn line" data-a="tab" data-v="rules" data-lk="spell">Find a spell in the library</button>`;
  }
  if(st==='notes'){
@@ -1144,11 +1183,59 @@ function mergePB(c,text){
 const TODO_GO={feat:'Feats',spell:'Spells',edit:'Edit',notes:'Notes',skills:'Edit'};
 function todoItem(t,kind,go){return {id:uid(),t,kind,go}}
 function todoGoFor(label){if(/feat/i.test(label))return 'feat';if(/tradition/i.test(label))return 'edit';return 'edit'}
+/* ---------- spells from feats and other choices ----------
+   Spell list entries can carry g: 'focus' | 'innate' | 'x' (archetype) and src (the feat or option that gave them).
+   Innate entries also carry per ('day' | 'will') and used (0/1). c.spell.x = {of, trad, attr, used:{rank:n}} for archetype spellcasting.
+   c.spell.done lists sources the player marked "Not needed"; c.focus.src lists sources that raised the focus pool. */
+const TRADS=['arcane','divine','occult','primal'];
+function grantSources(c){if(!LIB.ready)return [];const out=[],seen=new Set();
+ const add=(e,label)=>{if(e&&e.gs&&!seen.has(e.i)){seen.add(e.i);out.push({e,label})}};
+ for(const f of c.feats||[])add(f.lib?LIB.byId[f.lib]:libFind(f.name,['feat','feature']),f.type||'Feat');
+ if(c.heritage)add(libFind(c.heritage,['heritage']),'Heritage');
+ if(c.background)add(libFind(c.background,['background']),'Background');
+ return out}
+function grantPick(g){return g.pick||(!(g.sp||[]).length?(g.focus?{n:1,c:'focus',tt:''}:g.innate?{n:1,c:'any',tt:''}:null):null)}
+function grantState(c,s){const g=s.e.gs,list=c.spell.list,mine=list.filter(x=>x.src===s.e.n);
+ const linked=(g.sp||[]).filter(id=>LIB.byId[id]);
+ const missing=linked.filter(id=>!list.some(x=>x.lib===id));
+ const pk=grantPick(g),pickLeft=pk&&!g.arch?Math.max(0,pk.n-mine.filter(x=>!linked.includes(x.lib)).length):0;
+ const archSetup=!!(g.arch&&g.arch.step==='dedication'&&!(c.spell.x&&c.spell.x.of===g.arch.of));
+ const dismissed=(c.spell.done||[]).includes(s.e.n);
+ const actionable=archSetup||pickLeft>0||(linked.length>0&&mine.length===0&&missing.length===linked.length);
+ return {g,linked,missing,pick:pk,pickLeft,archSetup,mine,pending:!dismissed&&actionable}}
+function pendingGrants(c){return grantSources(c).filter(s=>grantState(c,s).pending)}
+function spellsShown(c){return c.spell.on||c.spell.list.length>0||!!c.spell.x||pendingGrants(c).length>0}
+function grantGroup(g,e){if(e.c==='focus')return 'focus';if(g.arch)return 'x';if(g.innate)return 'innate';if(g.list)return '';return g.focus?'focus':'innate'}
+function addGrantSpell(c,srcName,id){const e=LIB.byId[id];if(!e)return;
+ let g,src=srcName,per;
+ if(srcName==='#x'){g='x';src=(c.spell.x?c.spell.x.of+' archetype':'Archetype')}
+ else{const s=grantSources(c).find(x=>x.e.n===srcName);const gs=s?s.e.gs:{innate:1};g=grantGroup(gs,e);if(g==='innate')per=e.c==='cantrip'?'will':(gs.per||'day')}
+ if(c.spell.list.some(x=>x.lib===id&&(x.g||'')===g))return;
+ const it={name:e.n,rank:e.c==='cantrip'?0:e.l,lib:e.i,src};if(g)it.g=g;if(per){it.per=per;it.used=0}
+ c.spell.list.push(it);
+ if(g==='focus'){c.focus.src=c.focus.src||[];if(!c.focus.src.includes(src))c.focus.src.push(src);const nx=Math.min(3,Math.max(c.focus.max,c.focus.src.length));if(nx>c.focus.max){c.focus.cur=Math.min(nx,c.focus.cur+(nx-c.focus.max));c.focus.max=nx}}
+ syncGrantTodo(c)}
+/* archetype spellcasting: slots and proficiency follow the Basic, Expert and Master Spellcasting feats */
+function archInfo(c){const x=c.spell.x;if(!x)return null;const st=new Set(['dedication']);
+ for(const s of grantSources(c)){const a=s.e.gs.arch;if(a&&a.of===x.of)st.add(a.step)}
+ const L=c.level,slots={},add=(r,lv)=>{if(L>=lv)slots[r]=1};
+ if(st.has('basic')){add(1,4);add(2,6);add(3,8)}if(st.has('expert')){add(4,12);add(5,14);add(6,16)}if(st.has('master')){add(7,18);add(8,20)}
+ return {x,slots,rank:st.has('master')?3:st.has('expert')?2:1,steps:st}}
+/* Remaster: one spell proficiency for all your spells, the highest you have */
+function spellProf(c){const ai=archInfo(c),inn=c.spell.list.some(x=>x.g==='innate')?(c.level>=12?2:1):0;return Math.max(c.spell.on?c.spell.rank:0,ai?ai.rank:0,inn,1)}
+function syncGrantTodo(c){if(!Array.isArray(c.todo))return;const p=pendingGrants(c),i=c.todo.findIndex(x=>x.id==='grants');
+ if(!p.length){if(i>=0)c.todo.splice(i,1);return}
+ const t='Add the spells your choices give you: '+p.map(s=>s.e.n).join(', ');
+ if(i>=0)c.todo[i].t=t;else c.todo.push({id:'grants',t,kind:'create',go:'spell'})}
+function grantKind(c,st){const g=st.g;if(g.arch)return g.arch.step==='dedication'?'Archetype spellcasting':'Archetype spell slots';
+ const bits=[];if(g.innate)bits.push('innate spell'+(st.pick&&st.pick.c==='cantrip'?', at will':g.per==='will'?', at will':', once per day'));if(g.focus)bits.push('focus spell');if(g.list)bits.push('adds to your '+(LISTN[(casterOf(c.cls)||{}).list]||'spells'));const t=bits.join(' · ');return t.charAt(0).toUpperCase()+t.slice(1)}
+function pickText(pk){const tt=pk.tt?pk.tt+' ':'';return 'Choose '+(pk.n>1?pk.n+' ':'a'+(/^[aeiou]/.test(tt)?'n ':' '))+tt+(pk.c==='cantrip'?'cantrip':pk.c==='focus'?'focus spell':'spell')+(pk.n>1?'s':'')}
 function createTodos(c,b){
  const cr=c.cr,K=cE(cr.cls),A=cE(cr.anc),out=crTodo(c).map(t=>todoItem(t==='Free boosts'?'Choose your free attribute boosts':t==='Ancestry boosts'||t==='Background boosts'?'Choose your '+t.toLowerCase():/^Skills/.test(t)?'Choose trained skills: '+t.replace(/^Skills /,''):t==='An attribute above +4'?'Fix an attribute above +4':'Choose: '+t,'create',todoGoFor(t)));
  if(K&&K.start&&K.start.cast)for(const t of crSpellTodos(K,cr.spells))out.push(todoItem(t,'create','spell'));
  if(K)out.push(todoItem('Check your class for extra trained skills (from your deity, muse, bloodline, racket or similar, or a choice such as Acrobatics or Athletics)','create','edit'));
  const int=b.attrs.int+((A&&A.anc&&A.anc.addl)||0);
+ {const tmp={...b,todo:[]};syncGrantTodo(tmp);out.push(...tmp.todo)}
  if(int>0)out.push(todoItem('Pick '+int+' extra language'+(int>1?'s':'')+' (from Intelligence'+(A&&A.anc&&A.anc.addl?' and your ancestry':'')+')','create','notes'));
  return out;
 }
@@ -1330,10 +1417,10 @@ function lvSpellRows(c){const L=c.lvl,lp=learnPlan(c,L.to),q=norm(S.sq||''),tr=[
  const have=new Set(c.spell.list.map(x=>x.lib||norm(x.name)).concat(L.spells||[]));
  const list=LIB.all.filter(e=>e.k==='spell'&&e.c==='spell'&&e.l===r&&(!tr||(e.tt||[]).includes(tr))&&!have.has(e.i)&&!have.has(e._n)&&(!q||e._n.includes(q)||e._w.some(w=>w.startsWith(q)))).sort((a,b)=>(a.r?1:0)-(b.r?1:0)||a.n.localeCompare(b.n)).slice(0,150);
  return list.map(e=>`<button class="lrow" data-a="lvSpellAdd" data-id="${e.i}"><div style="flex:1;min-width:0"><div class="row" style="gap:6px;align-items:baseline"><b>${esc(e.n)}</b>${e.a&&ACTXT[e.a]?`<span style="color:var(--gold);font-size:12px">${ACTXT[e.a]}</span>`:''}${e.r?`<span class="mute" style="font-size:11px">${cap(e.r)}</span>`:''}</div><div class="snip">${esc(plain(e.d,110))}</div></div></button>`).join('')||'<div class="card mute">Nothing found.</div>'}
-function spellRows(c){if(S.ov&&S.ov.ctx==='lvl')return lvSpellRows(c);const cr=c.cr,K=cE(cr.cls),tr=cr.trad||(K&&TRAD[norm(K.n)])||'',k=S.ov.spick,q=norm(S.sq||'');
+function spellRows(c){if(S.ov&&S.ov.ctx==='lvl')return lvSpellRows(c);if(S.ov&&S.ov.ctx==='grant')return grantRows(c);const cr=c.cr,K=cE(cr.cls),tr=cr.trad||(K&&TRAD[norm(K.n)])||'',k=S.ov.spick,q=norm(S.sq||'');
  const list=LIB.all.filter(e=>e.k==='spell'&&(e.tt||[]).includes(tr)&&(k==='cantrip'?e.c==='cantrip':e.c==='spell'&&e.l===1)&&!cr.spells.includes(e.i)&&(!q||e._n.includes(q)||e._w.some(w=>w.startsWith(q)))).sort((a,b)=>(a.r?1:0)-(b.r?1:0)||a.n.localeCompare(b.n)).slice(0,150);
  return list.map(e=>`<button class="lrow" data-a="crSpellAdd" data-id="${e.i}"><div style="flex:1;min-width:0"><div class="row" style="gap:6px;align-items:baseline"><b>${esc(e.n)}</b>${e.a&&ACTXT[e.a]?`<span style="color:var(--gold);font-size:12px">${ACTXT[e.a]}</span>`:''}${e.r?`<span class="mute" style="font-size:11px">${cap(e.r)}</span>`:''}</div><div class="snip">${esc(plain(e.d,110))}</div></div></button>`).join('')||'<div class="card mute">Nothing found.</div>'}
-function vSpellPick(c){return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Add spell"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Add ${S.ov.ctx==='lvl'?'a spell':S.ov.spick==='cantrip'?'a cantrip':'a rank 1 spell'}</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div><input class="in" id="sq" data-ui="sq" placeholder="Search" value="${esc(S.sq||'')}" autocomplete="off" aria-label="Search">${S.ov.ctx==='lvl'?`<div class="kinds" style="flex-wrap:wrap">${(S.ov.ranks||[]).map(r=>`<button class="pick sm" data-a="lvSpellRank" data-r="${r}" aria-pressed="${r===S.ov.rank}">Rank ${r}</button>`).join('')}</div>`:''}<div id="sqlist" style="display:flex;flex-direction:column;gap:6px">${spellRows(c)}</div></div></div>`}
+function vSpellPick(c){return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Add spell"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">${S.ov.ctx==='grant'?esc(S.ov.title):'Add '+(S.ov.ctx==='lvl'?'a spell':S.ov.spick==='cantrip'?'a cantrip':'a rank 1 spell')}</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div><input class="in" id="sq" data-ui="sq" placeholder="Search" value="${esc(S.sq||'')}" autocomplete="off" aria-label="Search">${S.ov.ctx==='grant'&&S.ov.src==='#x'?`<div class="kinds">${[['cantrip','Cantrips'],['spell','Spells']].map(([k,l])=>`<button class="pick sm" data-a="grantKindSel" data-v="${k}" aria-pressed="${(S.ov.c||'cantrip')===k}">${l}</button>`).join('')}</div>`:''}${S.ov.ctx==='grant'&&S.ov.note?`<div class="mute" style="font-size:13px">${esc(S.ov.note)}</div>`:''}${S.ov.ctx==='lvl'?`<div class="kinds" style="flex-wrap:wrap">${(S.ov.ranks||[]).map(r=>`<button class="pick sm" data-a="lvSpellRank" data-r="${r}" aria-pressed="${r===S.ov.rank}">Rank ${r}</button>`).join('')}</div>`:''}<div id="sqlist" style="display:flex;flex-direction:column;gap:6px">${spellRows(c)}</div></div></div>`}
 
 /* ---------- edit form ---------- */
 function sel(path,val,opts,attrs=''){return `<select class="in" data-d="${path}" ${attrs}>${opts.map(([v,l])=>`<option value="${esc(v)}" ${String(v)===String(val)?'selected':''}>${esc(l)}</option>`).join('')}</select>`}
@@ -1486,7 +1573,7 @@ const A={
  lvProfAdd(){const c=cur(),k=$('#lvPK').value,r=num($('#lvPR').value);if(r<=profGet(c,k))return toast('That is not higher than now');c.lvl.prof=c.lvl.prof||{};c.lvl.prof[k]=r;S.lvMore=false;save(c)},
  lvSki(e){const c=cur(),k=e.dataset.k;c.lvl.ski=c.lvl.ski===k?'':k;save(c)},
  lvBoost(e){const c=cur(),a=e.dataset.k,b=c.lvl.boosts;const i=b.indexOf(a);if(i>=0)b.splice(i,1);else if(b.length<4)b.push(a);else return toast('Four boosts chosen. Tap one to remove it first.');save(c)},
- lvDone(){const c=cur();const todo=lvTodo(c),prev=stripSnap(c),n=applyLvl(c);n.lvlUndo={kind:'lvl',snap:prev};n.todo=(c.todo||[]).filter(x=>x.kind!=='lvl').concat(lvTodoItems(c));delete n.lvlTodo;S.chars[n.id]=n;save(n,true);S.view='char';S.tab='sheet';S.stab='skills';scrollTo(0,0);toast(n.name+' is now level '+n.level+'!')},
+ lvDone(){const c=cur();const todo=lvTodo(c),prev=stripSnap(c),n=applyLvl(c);n.lvlUndo={kind:'lvl',snap:prev};n.todo=(c.todo||[]).filter(x=>x.kind!=='lvl').concat(lvTodoItems(c));syncGrantTodo(n);delete n.lvlTodo;S.chars[n.id]=n;save(n,true);S.view='char';S.tab='sheet';S.stab='skills';scrollTo(0,0);toast(n.name+' is now level '+n.level+'!')},
  lvTodoDone(){const c=cur();c.todo=[];save(c)},
  todoTick(e){const c=cur(),i=c.todo.findIndex(x=>x.id===e.dataset.id);if(i<0)return;const [x]=c.todo.splice(i,1);S.lastTick={id:c.id,x,i};save(c);toast('Done: '+x.t.slice(0,40)+(x.t.length>40?'…':''))},
  todoGo(e){const c=cur(),x=c.todo.find(y=>y.id===e.dataset.id);if(!x)return;
@@ -1531,7 +1618,7 @@ const A={
  libFav(e){const c=cur(),id=e.dataset.id;const l=c.ui.favLib||(c.ui.favLib=[]);const i=l.indexOf(id);if(i>=0)l.splice(i,1);else l.unshift(id);save(c)},
  libRank(e){S.libRank[e.dataset.id]=num(e.dataset.v)},
  libAddSpell(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x)return;if(!c.spell.on){c.spell.on=true;toast('Spells turned on. Set your slots under Edit.')}c.spell.list.push({name:x.n,rank:x.c==='cantrip'?0:x.l,lib:x.i});save(c);if(c.spell.on)toast(x.n+' added to your spells')},
- libAddFeat(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x)return;c.feats.push({name:x.n,type:x.k==='feature'?'Class feature':featType(x),level:x.l??'',text:'',lib:x.i});save(c);toast(x.n+' added to your feats')},
+ libAddFeat(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x)return;c.feats.push({name:x.n,type:x.k==='feature'?'Class feature':featType(x),level:x.l??'',text:'',lib:x.i});const gp=x.gs&&grantState(c,{e:x}).pending;if(gp)syncGrantTodo(c);save(c);toast(x.n+' added to your feats'+(gp?'. It gives spells: see the Spells tab':''))},
  libAddItem(e){const x=LIB.byId[e.dataset.id];if(!x)return;S.ov={item:'new',pre:{name:x.n,bulk:x.b||'',lib:x.i,note:''}}},
  libFx(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x||!x.fx)return;const ts=fxTiers(x);const rk=S.libRank[x.i]??Math.max(x.l||1,ts[0]);const mods=fxAt(x,rk);addEffect(c,{id:uid(),key:'lib:'+x.i,name:x.n,mods,note:'',...durOf(x.fx.dur)});S.ov=null;save(c);toast(x.n+' applied');S.tab='play'},
  fold(e){const c=cur(),id=e.dataset.id;c.ui.fold[id]=!c.ui.fold[id];save(c)},
@@ -1562,7 +1649,22 @@ const A={
  storeDel(){const c=cur(),to=$('#stMoveTo').value,id=S.ov.store;c.items.forEach(i=>{if(i.store===id)i.store=to});c.stores=c.stores.filter(x=>x.id!==id);S.ov=null;S.storeOpen=true;save(c)},
  slot(e){const c=cur(),sl=c.spell.slots[e.dataset.r],i=num(e.dataset.i);const left=sl.max-sl.used;sl.used=i<left?sl.max-i:sl.max-i-1;sl.used=clamp(sl.used,0,sl.max);save(c)},
  addSpell(){const c=cur(),n=$('#nsName').value.trim();if(!n)return toast('Give the spell a name');c.spell.list.push({name:n,rank:clamp(num($('#nsRank').value,1),0,10)});S.addOpen='spell';save(c);toast('Added')},
- delSpell(e){const c=cur();c.spell.list.splice(num(e.dataset.i),1);save(c)}
+ delSpell(e){const c=cur();c.spell.list.splice(num(e.dataset.i),1);syncGrantTodo(c);save(c)},
+ grantAdd(e){const c=cur();addGrantSpell(c,e.dataset.src,e.dataset.id);save(c);toast(cE(e.dataset.id).n+' added')},
+ grantDone(e){const c=cur();c.spell.done=c.spell.done||[];if(!c.spell.done.includes(e.dataset.src))c.spell.done.push(e.dataset.src);syncGrantTodo(c);save(c)},
+ grantPick(e){const c=cur(),src=e.dataset.src;S.sq='';
+  if(src==='#x'){S.ov={spick:'grant',ctx:'grant',src,c:'cantrip',title:'Add a '+(c.spell.x?c.spell.x.of:'')+' archetype spell'};return}
+  const s=grantSources(c).find(x=>x.e.n===src);if(!s)return;const st=grantState(c,s),pk=st.pick||{n:1,c:'any',tt:''};
+  S.ov={spick:'grant',ctx:'grant',src,c:pk.c,tt:pk.tt,title:pickText(pk),note:'For '+s.e.n+(pk.tt&&pk.c!=='focus'?'. Showing '+pk.tt+' spells.':'.')}},
+ grantKindSel(e){S.ov.c=e.dataset.v},
+ grantPickAdd(e){const c=cur(),o=S.ov;addGrantSpell(c,o.src,e.dataset.id);save(c);toast(cE(e.dataset.id).n+' added');
+  if(o.src!=='#x'){const s=grantSources(c).find(x=>x.e.n===o.src);if(!s||!grantState(c,s).pickLeft)S.ov=null}},
+ archSetup(e){const c=cur(),s=grantSources(c).find(x=>x.e.n===e.dataset.src);if(!s)return;const a=s.e.gs.arch;
+  c.spell.x={of:a.of,trad:a.trad||'',attr:a.attr||'cha',used:{}};syncGrantTodo(c);save(c);toast(a.of+' archetype spells set up');
+  if(s.e.gs.pick){S.sq='';S.ov={spick:'grant',ctx:'grant',src:'#x',c:'cantrip',title:pickText(s.e.gs.pick),note:'For '+s.e.n+'.'}}},
+ archTrad(e){const c=cur();c.spell.x.trad=e.dataset.v;save(c)},
+ archSlot(e){const c=cur(),x=c.spell.x;x.used=x.used||{};x.used[e.dataset.r]=x.used[e.dataset.r]?0:1;save(c)},
+ innUse(e){const c=cur(),sp=c.spell.list[num(e.dataset.i)];sp.used=sp.used?0:1;save(c)}
 };
 function addEffect(c,e){c.effects=c.effects.filter(x=>x.key!==e.key);c.effects.push(e)}
 function shMsg(sh,was,m){if(sh.hp<=0&&was>0)return 'Shield destroyed!';if(sh.hp<=sh.bt&&was>sh.bt)return 'Shield broken: no AC bonus until repaired';return m}
@@ -1585,7 +1687,7 @@ document.addEventListener('input',e=>{
  if(t.dataset.ui==='pq'){S.pq=t.value;const c=cur(),l=$('#pqlist'),X=c&&pickCtx(c);if(l&&X)l.innerHTML=pickRows(X.base,featCands(X.base,S.ov.pick,X.to,S.pq),S.ov.pick)}
  if(t.dataset.ui==='crq'){S.crq=t.value;const c=cur(),l=$('#crlist');if(l&&c&&c.cr)l.innerHTML=crListRows(c)}
  if(t.dataset.ui==='gq'){S.gq=t.value;const c=cur(),l=$('#gqlist');if(l&&c&&c.cr)l.innerHTML=gearRows(c)}
- if(t.dataset.ui==='sq'){S.sq=t.value;const c=cur(),l=$('#sqlist');if(l&&c&&(c.cr||c.lvl))l.innerHTML=spellRows(c)}
+ if(t.dataset.ui==='sq'){S.sq=t.value;const c=cur(),l=$('#sqlist');if(l&&c&&(c.cr||c.lvl||(S.ov&&S.ov.ctx==='grant')))l.innerHTML=spellRows(c)}
  if(t.dataset.ui==='crName'){const c=cur();if(c&&c.cr){c.cr.name=t.value;save(c)}}
  if(t.dataset.ui==='lmin'||t.dataset.ui==='lmax'){S.lf[t.dataset.ui]=t.value.trim();saveLF();const l=$('#rlist');if(l)l.innerHTML=libResults(cur())}
  if(t.dataset.ui==='ovq'){S.ovq=t.value;const q=S.ovq.trim().toLowerCase();$('#ovlist').innerHTML=ovList(Object.keys(CONDS).filter(k=>!q||k.includes(q)))}

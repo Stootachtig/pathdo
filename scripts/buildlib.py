@@ -271,10 +271,12 @@ for d in load('spell-effects'):
 
 # ---------- spells ----------
 lib = collections.defaultdict(list)
+SPELL_ID = {}  # Foundry id and name -> library id, for "this feat gives you these spells"
 for d in load('spells'):
     if not remaster(d): continue
     s = d['system']; trv = (s.get('traits') or {}).get('value') or []
     e = base(d, 'spell', 's')
+    SPELL_ID[d.get('_id', '')] = e['i']; SPELL_ID[d['name'].lower()] = e['i']
     fxn = []
     e['d'] = clean(s['description']['value'], fxn)
     e['a'] = spell_time((s.get('time') or {}).get('value'))
@@ -296,6 +298,47 @@ for d in load('spells'):
             e['fx'] = effects[n]; break
     lib['spells'].append(e)
 
+# ---------- what a feat or option gives in spells ----------
+NUMW = {'a': 1, 'an': 1, 'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5}
+TRADS = ('arcane', 'divine', 'occult', 'primal')
+ATTRW = {'strength': 'str', 'dexterity': 'dex', 'constitution': 'con', 'intelligence': 'int', 'wisdom': 'wis', 'charisma': 'cha'}
+def grants(name, html, text):
+    t = text
+    g = {}
+    m = re.match(r'(Basic|Expert|Master) (.+?) Spellcasting$', name)
+    if m and re.search(r'Spellcasting Feat benefits|Spellcasting Benefits', t, re.I):
+        g['arch'] = {'step': m.group(1).lower(), 'of': m.group(2)}
+    m = re.search(r'cast spells like an? (\w+)', t, re.I)
+    if m and name.endswith('Dedication'):
+        tr = re.search(r'they are (\w+) [\w ]*?spells', t)
+        at = re.search(r'key spellcasting attribute for [\w ]+? is (\w+)', t, re.I)
+        g['arch'] = {'step': 'dedication', 'of': name[:-len(' Dedication')],
+                     'trad': tr.group(1).lower() if tr and tr.group(1).lower() in TRADS else '',
+                     'attr': ATTRW.get((at.group(1) if at else '').lower(), '')}
+    if re.search(r'innate (spell|cantrip)', t, re.I): g['innate'] = 1
+    if re.search(r'focus spell|focus pool|focus point', t, re.I): g['focus'] = 1
+    if re.search(r'(to|in) your (spell )?(repertoire|spellbook)|your familiar (knows|learns)', t, re.I) and 'arch' not in g: g['list'] = 1
+    if not g: return None
+    ids = []
+    for m in re.finditer(r'@UUID\[Compendium\.pf2e\.spells-srd\.Item\.([^\]]+)\]', html or ''):
+        k = m.group(1); sid = SPELL_ID.get(k) or SPELL_ID.get(k.lower())
+        if sid and sid not in ids: ids.append(sid)
+    if ids: g['sp'] = ids[:12]
+    m = re.search(r'\b(a|an|one|two|three|four|five|\d)\s+(common\s+)?(\w+\s+)?(cantrips?)\b', t, re.I) or \
+        re.search(r'\b(?:choose|select|learn|pick|add)\s+(a|an|one|two|three|four|five|\d)\s+(common\s+)?(\w+\s+)?(spells?)\b(?!\s*(slot|attack|DC|rank))', t, re.I)
+    if m and (g.get('arch') or {}).get('step', 'dedication') != 'dedication': m = None
+    if m:
+        m = type('M', (), {'group': lambda self, i, _m=m: _m.group(i - 1) if i > 1 else ''})()
+        n = NUMW.get(m.group(2).lower()) or int(m.group(2)) if m.group(2).isdigit() or m.group(2).lower() in NUMW else 1
+        tr = (m.group(4) or '').strip().lower()
+        if tr not in TRADS:
+            tm = re.search(r'from the (arcane|divine|occult|primal) (spell )?list', t, re.I) or re.search(r'(arcane|divine|occult|primal) (innate )?(spell|cantrip)', t, re.I)
+            tr = tm.group(1).lower() if tm else ''
+        g['pick'] = {'n': min(n, 5), 'c': 'cantrip' if m.group(5).lower().startswith('cantrip') else 'spell', 'tt': tr}
+    if g.get('innate'):
+        g['per'] = 'will' if re.search(r'at will', t, re.I) and not re.search(r'once per day|1/day', t, re.I) else 'day'
+    return g
+
 # ---------- feats ----------
 for d in load('feats'):
     if not remaster(d): continue
@@ -304,6 +347,8 @@ for d in load('feats'):
     e['c'] = s.get('category') or ''
     e['a'] = action_code(s)
     e['d'] = clean(s['description']['value'])
+    gs = grants(d['name'], s['description']['value'], e['d'])
+    if gs: e['gs'] = gs
     pre = '; '.join(p.get('value', '') for p in ((s.get('prerequisites') or {}).get('value') or []) if p.get('value'))
     add_meta(e, [('Prerequisites', pre), ('Frequency', ((s.get('frequency') or {}).get('per') and f"{(s.get('frequency') or {}).get('max', 1)} per {(s.get('frequency') or {}).get('per')}")),
                  ('Trigger', clean((s.get('trigger') or {}).get('value') if isinstance(s.get('trigger'), dict) else s.get('trigger') or '')),
@@ -368,6 +413,9 @@ for pack, kind, pre in [('ancestries', 'ancestry', 'an'), ('heritages', 'heritag
         e = base(d, kind, pre)
         e['d'] = clean(s['description']['value'])
         e['a'] = action_code(s)
+        if kind in ('heritage', 'background', 'feature'):
+            gs = grants(d['name'], s['description']['value'], e['d'])
+            if gs: e['gs'] = gs
         def boosts(x):
             return [sorted(v.get('value') or []) for k, v in sorted((x or {}).items()) if (v.get('value') or [])]
         if kind == 'ancestry':
