@@ -45,7 +45,7 @@ with sync_playwright() as p:
     card = pg.inner_text("#sheet")
     ok("Rank 3" in card and "500 feet" in card and "basic Reflex" in card and "6d6 fire" in card, "fireball card details")
     pg.click("[data-a=libAddSpell]"); pg.wait_for_timeout(100)
-    ok("In your spells" in pg.inner_text("#sheet"), "spell added")
+    ok(pg.locator("#sheet [data-a=castFromLib]").count() == 1, "spell added: card now offers Cast")
     pg.click("#sheet [data-a=closeOv] >> nth=-1")
     # heroism effect at rank 6
     pg.fill("#rq", "heroism"); pg.wait_for_timeout(80); pg.click(".lrow >> text=Heroism >> nth=0"); pg.wait_for_timeout(100)
