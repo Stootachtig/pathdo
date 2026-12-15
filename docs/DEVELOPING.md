@@ -288,6 +288,7 @@ pip install playwright && python -m playwright install chromium
 | `test_library.py` | Library search (including typos), filters, cards, adding to the character, applying effects, Pathbuilder enrichment, the device-only fallback |
 | `test_creator.py` | Level 1 character creator: ancestry/heritage/background/class pickers, boosts and flaws, skills count, background feat, spells, gear with money, drafts across reloads, review numbers |
 | `test_grants.py` | Spells from feats and other choices: checklist line, "Spells from your choices" card, innate cantrip pick (heritage and ancestry feat), once-per-day innate spell and Play count, focus spell raising focus points, archetype spellcasting set-up and slots from Basic Spellcasting, Not needed |
+| `test_wake.py` | Keep-screen-on button on Play (Screen Wake Lock, with a stand-in lock): on/off, taken again when the app is visible again, remembered per device, message when the browser refuses |
 | `test_spells.py` | Per-class spell counts (repertoire, spellbook, familiar, dirge, prepared casters), spells-per-day tables, new spells during level-up and the checklist line for unpicked spells |
 | `test_levelup.py` | Level-up guide: plan per class, HP, feat pickers, proficiency suggestions, skill increase, partial boosts, drafts, to-dos, undo, update from Pathbuilder |
 | `test_server.py` | The real container stack: accounts, invite code, sync between two browsers, export and import, user isolation, restart persistence, admin CLI |

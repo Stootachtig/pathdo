@@ -69,6 +69,8 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}
 .hpnum{font-size:46px;font-weight:700;line-height:1}
 .shbox{width:124px;flex:none;background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:6px}
 .dmg{flex:1;height:48px;border-radius:12px;border:1px solid #5A2E2C;background:#2B1C1C;color:var(--red);font-weight:600}
+.wake{width:44px;height:44px;flex:none;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--mute);display:flex;align-items:center;justify-content:center}
+.wake[aria-pressed=true]{background:var(--gold);color:var(--gold-ink);border-color:var(--gold)}
 .cnt{display:block;font-size:14px;font-weight:600;margin-top:2px}
 [data-a=crSpellPick],[data-a=lvSpellPick]{flex:none;white-space:nowrap}
 .heal{flex:1;height:48px;border-radius:12px;border:1px solid #23503A;background:#17271F;color:var(--green);font-weight:600}
@@ -220,6 +222,7 @@ const initials=n=>(String(n||'?').trim().split(/\s+/).map(w=>w[0]).join('').slic
 const AVC=[['#2D2616','#E8A956'],['#1D2A24','#7FD8A6'],['#1C2433','#8CC8F5'],['#251F36','#CDB9FF'],['#2B1C1C','#F59E94']];
 const avc=id=>AVC[[...String(id)].reduce((a,c)=>a+c.charCodeAt(0),0)%AVC.length];
 const ICON={
+ sun:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
  play:'<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="m13 19 6-6"/><path d="m16 16 4 4"/></svg>',
  sheet:'<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h5"/></svg>',
  rules:'<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
@@ -732,9 +735,18 @@ function vImport(){
  <div class="mute" style="font-size:13px">After importing, open Edit to check armor penalties and item Bulk, because Pathbuilder doesn't export all of them.</div></div></div>`;
 }
 
+/* Keep the screen on (Screen Wake Lock). The browser drops the lock when the app is hidden; it is taken again when you come back. */
+const WL={on:false,lock:null,ok:typeof navigator!=='undefined'&&'wakeLock' in navigator};
+async function wlAcquire(){try{WL.lock=await navigator.wakeLock.request('screen');WL.lock.addEventListener('release',()=>{WL.lock=null});return true}catch(e){WL.lock=null;return false}}
+async function wlSet(on,quiet){WL.on=on;try{localStorage.setItem('pd_wake',on?'1':'')}catch(e){}
+ if(on){if(await wlAcquire()){if(!quiet)toast('The screen stays on while Path-Doer is open')}else{WL.on=false;try{localStorage.setItem('pd_wake','')}catch(e){}if(!quiet)toast(SRV?"This browser can't keep the screen on":"Keeping the screen on isn't allowed in this view. It works at pathdo.natpakker.nl")}}
+ else{if(WL.lock)await WL.lock.release().catch(()=>{});WL.lock=null;if(!quiet)toast('The screen can turn off again')}
+ render(true)}
+if(WL.ok){document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&WL.on&&!WL.lock)wlAcquire()});
+ try{if(localStorage.getItem('pd_wake')==='1'){WL.on=true;wlAcquire().then(ok=>{if(!ok)WL.on=false})}}catch(e){}}
 function topBar(c,s){
  const [bg,fg]=avc(c.id);
- return `<div class="top"><button class="av" style="width:44px;height:44px;background:${bg};color:${fg}" data-a="toList" aria-label="All characters">${esc(initials(c.name))}</button><div style="flex:1"><div class="serif" style="font-size:21px;line-height:1.15">${esc(c.name)}</div><div class="mute" style="font-size:13px">${esc([c.ancestry,c.cls].filter(Boolean).join(' '))} · Level ${c.level} · Speed ${s.speed} ft</div></div>${S.tab==='play'?`<span class="chip" style="background:var(--card);border:1px solid var(--line);font-size:13px;padding:6px 12px">Round ${c.combat.round}</span>`:`${S.tab==='sheet'?lvButton(c):''}<button class="btn line sm" data-a="edit">Edit</button>`}</div>`;
+ return `<div class="top"><button class="av" style="width:44px;height:44px;background:${bg};color:${fg}" data-a="toList" aria-label="All characters">${esc(initials(c.name))}</button><div style="flex:1"><div class="serif" style="font-size:21px;line-height:1.15">${esc(c.name)}</div><div class="mute" style="font-size:13px">${esc([c.ancestry,c.cls].filter(Boolean).join(' '))} · Level ${c.level} · Speed ${s.speed} ft</div></div>${S.tab==='play'?`${WL.ok?`<button class="wake" data-a="wake" aria-pressed="${WL.on}" aria-label="${WL.on?'Screen stays on. Tap to let it turn off':'Keep the screen on'}" title="${WL.on?'Screen stays on':'Keep screen on'}">${ICON.sun}</button>`:''}<span class="chip" style="background:var(--card);border:1px solid var(--line);font-size:13px;padding:6px 12px">Round ${c.combat.round}</span>`:`${S.tab==='sheet'?lvButton(c):''}<button class="btn line sm" data-a="edit">Edit</button>`}</div>`;
 }
 function vChar(c){
  const s=stats(c);
@@ -1582,6 +1594,7 @@ const A={
   else if(x.go==='notes'){S.tab='sheet';S.stab='notes';S.view='char'}
   else{S.draft=clone(c);S.view='edit';S.confirmDel=false}
   scrollTo(0,0)},
+ wake(){return wlSet(!WL.on)},
  lvUndoAsk(){S.ov='lvUndoAsk'},
  lvUndo(){const c=cur();if(!c.lvlUndo)return;c.todo=(c.todo||[]).filter(x=>x.kind!=='lvl');const live=['hp','temp','conds','effects','combat','items','sections','stores','money','notes','languages','ui','favs','hero'];const r=clone(c.lvlUndo.snap);for(const k of live)r[k]=clone(c[k]);const mx=maxHP(r,0);if(r.hp!=null)r.hp=Math.min(r.hp,mx);r.id=c.id;S.chars[c.id]=r;S.ov=null;save(r,true);toast('Undone')},
  pbUpdate(){S.view='pbUpdate';S.pbErr=''},
