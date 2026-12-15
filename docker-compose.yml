@@ -32,6 +32,9 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD}
       INVITE_CODE: ${INVITE_CODE:-}
       ALLOW_SIGNUP: ${ALLOW_SIGNUP:-true}
+      OPEN_SIGNUP: ${OPEN_SIGNUP:-false}
+      ADMIN_USERS: ${ADMIN_USERS:-}
+      INVITE_DAYS: ${INVITE_DAYS:-14}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
     ports:
       - "${PATHDOER_PORT:-8080}:8080"

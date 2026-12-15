@@ -11,6 +11,11 @@ const PORT = Number(process.env.PORT) || 8080;
 const PUB = path.join(__dirname, '..', 'public');
 const INVITE = process.env.INVITE_CODE || '';
 const SIGNUP = (process.env.ALLOW_SIGNUP || 'true').toLowerCase() !== 'false';
+// Without a shared code, sign-up needs a one-time invite unless OPEN_SIGNUP=true.
+const OPEN = (process.env.OPEN_SIGNUP || 'false').toLowerCase() === 'true';
+// Usernames that are always admin (comma separated). More admins can be made in the app.
+const ADMINS = String(process.env.ADMIN_USERS || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+const INVITE_DAYS = Number(process.env.INVITE_DAYS) || 14;
 const SECURE = (process.env.COOKIE_SECURE || 'false').toLowerCase() === 'true';
 const BUILD = process.env.BUILD_ID || 'dev';
 const SESSION_DAYS = Number(process.env.SESSION_DAYS) || 180;
@@ -55,7 +60,23 @@ async function migrate() {
       primary key (user_id, id)
     );
     create index if not exists characters_rev on characters (user_id, rev);
+    alter table users add column if not exists is_admin boolean not null default false;
+    alter table users add column if not exists must_change boolean not null default false;
+    alter table users add column if not exists last_seen timestamptz;
+    alter table users add column if not exists invited_with text;
+    create table if not exists invites (
+      code text primary key,
+      note text not null default '',
+      created_by int references users(id) on delete set null,
+      created_at timestamptz not null default now(),
+      expires_at timestamptz not null,
+      used_by int references users(id) on delete set null,
+      used_name text,
+      used_at timestamptz,
+      revoked boolean not null default false
+    );
   `);
+  if (ADMINS.length) await pool.query('update users set is_admin = true where lower(username) = any($1) and not is_admin', [ADMINS]);
   await pool.query('delete from sessions where expires_at < now()');
 }
 
@@ -72,6 +93,14 @@ function checkPass(pw, stored) {
   const got = crypto.scryptSync(pw, Buffer.from(s, 'base64'), want.length, { N: 16384, r: 8, p: 1 });
   return crypto.timingSafeEqual(want, got);
 }
+// Invite codes and temporary passwords: no look-alike characters (0/O, 1/I/L).
+const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const WORDS = ['WOLF', 'BEAR', 'HAWK', 'TOAD', 'LYNX', 'NEWT', 'CROW', 'DEER', 'MOTH', 'BOAR', 'GOAT', 'SEAL', 'ORCA', 'IBIS', 'MOLE', 'FROG', 'RUNE', 'TOME', 'HELM', 'BOLT', 'AXE', 'BOW', 'GEM', 'ORB', 'WAND', 'LUTE', 'KEEP', 'TOWER', 'EMBER', 'FROST', 'STORM', 'STONE'];
+const rnd = n => Array.from(crypto.randomBytes(n), b => ABC[b % ABC.length]).join('');
+const newInviteCode = () => WORDS[crypto.randomInt(WORDS.length)] + '-' + rnd(4);
+const tempPassword = () => rnd(4) + '-' + rnd(4) + '-' + rnd(4);
+const normCode = c => String(c || '').trim().toUpperCase().replace(/\s+/g, '');
+
 function cookies(req) {
   const out = {};
   for (const part of String(req.headers.cookie || '').split(';')) {
@@ -86,8 +115,12 @@ function sessionCookie(token, maxAge) {
 async function currentUser(req) {
   const t = cookies(req).pd_session;
   if (!t || !/^[a-f0-9]{64}$/.test(t)) return null;
-  const r = await pool.query('select u.id, u.username from sessions s join users u on u.id = s.user_id where s.token = $1 and s.expires_at > now()', [t]);
-  return r.rows[0] || null;
+  const r = await pool.query('select u.id, u.username, u.is_admin, u.must_change, u.last_seen from sessions s join users u on u.id = s.user_id where s.token = $1 and s.expires_at > now()', [t]);
+  const u = r.rows[0];
+  if (!u) return null;
+  if (ADMINS.includes(u.username.toLowerCase()) && !u.is_admin) { u.is_admin = true; await pool.query('update users set is_admin = true where id = $1', [u.id]); }
+  if (!u.last_seen || Date.now() - u.last_seen.getTime() > 3600e3) await pool.query('update users set last_seen = now() where id = $1', [u.id]);
+  return u;
 }
 async function startSession(res, userId) {
   const token = crypto.randomBytes(32).toString('hex');
@@ -166,21 +199,43 @@ async function api(req, res, url) {
   // state-changing calls must come from the app itself (custom header blocks cross-site form posts)
   if (req.method !== 'GET' && req.headers['x-pd'] !== '1') return fail(res, 403, 'Missing app header.');
 
-  if (p === '/api/config' && req.method === 'GET') return send(res, 200, { signup: SIGNUP, invite: !!INVITE, build: BUILD });
+  if (p === '/api/config' && req.method === 'GET') return send(res, 200, { signup: SIGNUP, invite: !!INVITE || (!OPEN && !(await emptyServer())), build: BUILD });
 
   if (p === '/api/register' && req.method === 'POST') {
     if (limited(req)) return fail(res, 429, 'Too many attempts. Try again in a few minutes.');
     if (!SIGNUP) return fail(res, 403, 'New accounts are switched off on this server.');
     const b = await readJson(req);
     const username = String(b.username || '').trim(), password = String(b.password || '');
-    if (INVITE && String(b.invite || '').trim() !== INVITE) return fail(res, 403, 'That invite code is not right.');
+    const given = String(b.invite || '').trim();
     if (!USER_RE.test(username)) return fail(res, 400, 'Username: 3 to 32 letters, digits, dots, dashes or underscores.');
     if (password.length < 8) return fail(res, 400, 'Password: at least 8 characters.');
-    const r = await pool.query('insert into users (username, pass) values ($1, $2) on conflict (username) do nothing returning id', [username, hashPass(password)]);
-    if (!r.rows[0]) return fail(res, 409, 'That username is taken.');
-    await startSession(res, r.rows[0].id);
-    log('new user', username);
-    return send(res, 200, { username });
+    const shared = INVITE && given === INVITE;
+    // the very first account on a new server needs no code (there is nobody yet to make invites)
+    const needCode = !!INVITE || (!OPEN && !(await emptyServer()));
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      const r = await client.query('insert into users (username, pass, is_admin) values ($1, $2, $3) on conflict (username) do nothing returning id', [username, hashPass(password), ADMINS.includes(username.toLowerCase())]);
+      if (!r.rows[0]) { await client.query('rollback'); return fail(res, 409, 'That username is taken.'); }
+      let used = '';
+      if (needCode && !shared) {
+        const code = normCode(given);
+        const u = await client.query(`update invites set used_by = $1, used_name = $2, used_at = now()
+          where code = $3 and used_by is null and used_at is null and not revoked and expires_at > now() returning code`, [r.rows[0].id, username, code]);
+        if (!u.rows[0]) {
+          await client.query('rollback');
+          const why = code ? await pool.query('select used_at, revoked, expires_at < now() as expired from invites where code = $1', [code]) : { rows: [] };
+          const w = why.rows[0];
+          return fail(res, 403, !w ? 'That invite code is not right.' : w.used_at ? 'That invite code has already been used.' : w.revoked ? 'That invite code has been switched off.' : 'That invite code has expired. Ask for a new one.');
+        }
+        used = code;
+      }
+      if (used || shared) await client.query('update users set invited_with = $1 where id = $2', [used || 'shared code', r.rows[0].id]);
+      await client.query('commit');
+      await startSession(res, r.rows[0].id);
+      log('new user', username, used ? 'invite ' + used : shared ? 'shared code' : 'open sign-up');
+      return send(res, 200, { username, ...(await meInfo(r.rows[0].id)) });
+    } catch (e) { await client.query('rollback').catch(() => {}); throw e; } finally { client.release(); }
   }
 
   if (p === '/api/login' && req.method === 'POST') {
@@ -190,7 +245,7 @@ async function api(req, res, url) {
     const u = r.rows[0];
     if (!u || !checkPass(String(b.password || ''), u.pass)) return fail(res, 401, 'Wrong username or password.');
     await startSession(res, u.id);
-    return send(res, 200, { username: u.username });
+    return send(res, 200, { username: u.username, ...(await meInfo(u.id)) });
   }
 
   if (p === '/api/logout' && req.method === 'POST') {
@@ -202,7 +257,11 @@ async function api(req, res, url) {
   const user = await currentUser(req);
   if (!user) return fail(res, 401, 'Please sign in.');
 
-  if (p === '/api/me' && req.method === 'GET') return send(res, 200, { username: user.username });
+  if (p === '/api/me' && req.method === 'GET') return send(res, 200, { username: user.username, admin: user.is_admin, mustChange: user.must_change });
+  if (p.startsWith('/api/admin/')) {
+    if (!user.is_admin) return fail(res, 403, 'Only admins can do that.');
+    return await adminApi(req, res, p, user);
+  }
 
   if (p === '/api/chars' && req.method === 'GET') {
     const since = /^\d+$/.test(url.searchParams.get('since') || '') ? url.searchParams.get('since') : '0';
@@ -233,10 +292,88 @@ async function api(req, res, url) {
     const r = await pool.query('select pass from users where id = $1', [user.id]);
     if (!checkPass(String(b.old || ''), r.rows[0].pass)) return fail(res, 401, 'Current password is wrong.');
     if (String(b.password || '').length < 8) return fail(res, 400, 'Password: at least 8 characters.');
-    await pool.query('update users set pass = $1 where id = $2', [hashPass(String(b.password)), user.id]);
+    if (String(b.password) === String(b.old)) return fail(res, 400, 'Choose a password that differs from the current one.');
+    await pool.query('update users set pass = $1, must_change = false where id = $2', [hashPass(String(b.password)), user.id]);
+    const t = cookies(req).pd_session;
+    await pool.query('delete from sessions where user_id = $1 and token <> $2', [user.id, t]); // sign out other devices
     return send(res, 200, { ok: true });
   }
 
+  return fail(res, 404, 'Not found.');
+}
+
+async function emptyServer() {
+  const r = await pool.query('select exists (select 1 from users) as any');
+  return !r.rows[0].any;
+}
+async function meInfo(id) {
+  const r = await pool.query('select is_admin, must_change from users where id = $1', [id]);
+  return { admin: r.rows[0].is_admin, mustChange: r.rows[0].must_change };
+}
+
+// ---------- admin API (admins only) ----------
+async function adminApi(req, res, p, me) {
+  if (p === '/api/admin/users' && req.method === 'GET') {
+    const r = await pool.query(`select u.id, u.username, u.is_admin, u.created_at, u.last_seen, u.invited_with, u.must_change,
+        count(c.id) filter (where not c.deleted) as characters
+      from users u left join characters c on c.user_id = u.id group by u.id order by lower(u.username)`);
+    return send(res, 200, { users: r.rows.map(x => ({ id: x.id, username: x.username, admin: x.is_admin, fixedAdmin: ADMINS.includes(x.username.toLowerCase()),
+      created: x.created_at, lastSeen: x.last_seen, invite: x.invited_with || '', characters: Number(x.characters), mustChange: x.must_change, me: x.id === me.id })) });
+  }
+  let m = p.match(/^\/api\/admin\/users\/(\d+)(?:\/(reset|admin))?$/);
+  if (m) {
+    const id = Number(m[1]), act = m[2];
+    const t = await pool.query('select id, username, is_admin from users where id = $1', [id]);
+    const target = t.rows[0];
+    if (!target) return fail(res, 404, 'That account no longer exists.');
+    if (act === 'reset' && req.method === 'POST') {
+      if (target.id === me.id) return fail(res, 400, 'Change your own password under Account.');
+      const pw = tempPassword();
+      await pool.query('update users set pass = $1, must_change = true where id = $2', [hashPass(pw), id]);
+      await pool.query('delete from sessions where user_id = $1', [id]);
+      log('admin', me.username, 'reset password of', target.username);
+      return send(res, 200, { username: target.username, password: pw });
+    }
+    if (act === 'admin' && req.method === 'POST') {
+      const b = await readJson(req);
+      const on = !!b.admin;
+      if (!on && ADMINS.includes(target.username.toLowerCase())) return fail(res, 400, 'This admin is set in the server settings (ADMIN_USERS).');
+      if (!on && target.id === me.id) return fail(res, 400, "You can't remove your own admin rights.");
+      await pool.query('update users set is_admin = $1 where id = $2', [on, id]);
+      log('admin', me.username, on ? 'made admin:' : 'removed admin:', target.username);
+      return send(res, 200, { ok: true });
+    }
+    if (!act && req.method === 'DELETE') {
+      if (target.id === me.id) return fail(res, 400, "You can't remove your own account here.");
+      if (ADMINS.includes(target.username.toLowerCase())) return fail(res, 400, 'This admin is set in the server settings (ADMIN_USERS).');
+      await pool.query('delete from users where id = $1', [id]);
+      log('admin', me.username, 'removed account', target.username);
+      return send(res, 200, { ok: true });
+    }
+  }
+  if (p === '/api/admin/invites' && req.method === 'GET') {
+    const r = await pool.query(`select i.code, i.note, i.created_at, i.expires_at, i.used_name, i.used_at, i.revoked, u.username as by
+      from invites i left join users u on u.id = i.created_by order by i.created_at desc limit 200`);
+    return send(res, 200, { days: INVITE_DAYS, invites: r.rows.map(x => ({ code: x.code, note: x.note, by: x.by || '', created: x.created_at, expires: x.expires_at,
+      usedBy: x.used_name || '', usedAt: x.used_at, revoked: x.revoked,
+      state: x.used_at ? 'used' : x.revoked ? 'off' : new Date(x.expires_at) < new Date() ? 'expired' : 'open' })) });
+  }
+  if (p === '/api/admin/invites' && req.method === 'POST') {
+    const b = await readJson(req);
+    const note = String(b.note || '').trim().slice(0, 60);
+    for (let i = 0; i < 5; i++) {
+      const code = newInviteCode();
+      const r = await pool.query(`insert into invites (code, note, created_by, expires_at) values ($1, $2, $3, now() + ($4 || ' days')::interval)
+        on conflict (code) do nothing returning code, expires_at`, [code, note, me.id, String(INVITE_DAYS)]);
+      if (r.rows[0]) { log('admin', me.username, 'made invite', code, note); return send(res, 200, { code, note, expires: r.rows[0].expires_at }); }
+    }
+    return fail(res, 500, 'Could not make a code. Try again.');
+  }
+  m = p.match(/^\/api\/admin\/invites\/([A-Z0-9-]{4,20})\/off$/);
+  if (m && req.method === 'POST') {
+    const r = await pool.query('update invites set revoked = true where code = $1 and used_at is null returning code', [m[1]]);
+    return r.rows[0] ? send(res, 200, { ok: true }) : fail(res, 404, 'That code is already used or gone.');
+  }
   return fail(res, 404, 'Not found.');
 }
 
@@ -264,7 +401,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 migrate().then(() => {
-  server.listen(PORT, () => log(`Path-Doer ${BUILD} listening on :${PORT} (signup ${SIGNUP ? 'on' : 'off'}${INVITE ? ', invite code required' : ''})`));
+  server.listen(PORT, () => log(`Path-Doer ${BUILD} listening on :${PORT} (signup ${SIGNUP ? (INVITE ? 'with shared or one-time code' : OPEN ? 'open' : 'with one-time invite') : 'off'}${ADMINS.length ? ', admins: ' + ADMINS.join(' ') : ''})`));
 }).catch(e => { console.error('database setup failed:', e.message); process.exit(1); });
 
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { server.close(() => pool.end().then(() => process.exit(0))); setTimeout(() => process.exit(0), 5000).unref(); });

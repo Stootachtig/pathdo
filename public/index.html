@@ -561,25 +561,30 @@ function serverCol(){
 }
 async function connectServer(){
  try{S.cfg=await api('GET','/api/config')}catch(e){S.cfg={signup:true,invite:false}}
- try{const me=await api('GET','/api/me');S.user=me.username}
+ inviteFromUrl();
+ try{const me=await api('GET','/api/me');S.user=me.username;S.admin=!!me.admin;if(me.mustChange){S.view='pwNew'}}
  catch(e){if(e.code==='auth')return;S.sync='error';S.view='login';S.loginMsg=e.message||'';render(true);return}
  if(!col){col=serverCol();unsub=col.onSnapshot(onSnap)}
  else col.poll();
 }
+let lastPw='';
+function inviteFromUrl(){const u=new URL(location.href),code=u.searchParams.get('invite');if(!code)return;
+ S.inviteLink=code.trim().toUpperCase();S.loginMode='register';S.lg=Object.assign({},S.lg,{i:S.inviteLink});
+ u.searchParams.delete('invite');history.replaceState(null,'',u.pathname+u.search+u.hash)}
 function vLogin(){
  const reg=S.loginMode==='register',cfg=S.cfg||{};
- return `<div class="list" style="max-width:420px"><div style="padding:24px 4px 4px;display:flex;flex-direction:column;gap:4px"><div class="lab" style="color:var(--gold)">Path-Doer</div><h1 class="serif" style="font-size:30px">${reg?'Create an account':'Sign in'}</h1><div class="mute" style="font-size:14px">Your characters are saved on this server and stay the same on all your devices.</div></div>
+ return `<div class="list" style="max-width:420px"><div style="padding:24px 4px 4px;display:flex;flex-direction:column;gap:4px"><div class="lab" style="color:var(--gold)">Path-Doer</div><h1 class="serif" style="font-size:30px">${reg?'Create an account':'Sign in'}</h1><div class="mute" style="font-size:14px">${reg&&S.inviteLink?'You\'ve been invited. Choose a username and password to create your account.':'Your characters are saved on this server and stay the same on all your devices.'}</div></div>
  <form class="card" id="loginForm" autocomplete="on">
  ${cfg.signup?`<div class="seg"><button type="button" data-a="loginMode" data-v="login" aria-pressed="${!reg}">Sign in</button><button type="button" data-a="loginMode" data-v="register" aria-pressed="${reg}">New account</button></div>`:''}
  <label class="fld"><span>Username</span><input class="in" id="lgUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required value="${esc((S.lg||{}).u||'')}"></label>
  <label class="fld"><span>Password${reg?' (at least 8 characters)':''}</span><input class="in" id="lgPass" name="password" type="password" autocomplete="${reg?'new-password':'current-password'}" required></label>
- ${reg&&cfg.invite?`<label class="fld"><span>Invite code</span><input class="in" id="lgInvite" autocapitalize="none" required value="${esc((S.lg||{}).i||'')}"></label>`:''}
+ ${reg&&(cfg.invite||S.inviteLink)?`<label class="fld"><span>Invite code</span><input class="in" id="lgInvite" autocapitalize="none" required value="${esc((S.lg||{}).i||'')}"></label>`:''}
  ${S.loginMsg?`<div role="alert" style="color:var(--red)">${esc(S.loginMsg)}</div>`:''}
  <button class="btn gold" type="submit">${reg?'Create account':'Sign in'}</button></form></div>`;
 }
 async function doLogin(){
  const reg=S.loginMode==='register';const body={username:$('#lgUser').value.trim(),password:$('#lgPass').value};if(reg&&$('#lgInvite'))body.invite=$('#lgInvite').value;S.lg={u:body.username,i:body.invite||''};
- try{const r=await api('POST',reg?'/api/register':'/api/login',body);S.user=r.username;S.loginMsg='';S.view='list';S.sync='loading';S.chars={};render(true);if(!col){col=serverCol();unsub=col.onSnapshot(onSnap)}else col.poll()}
+ try{const r=await api('POST',reg?'/api/register':'/api/login',body);S.user=r.username;S.admin=!!r.admin;S.loginMsg='';S.view=r.mustChange?'pwNew':'list';lastPw=body.password;S.sync='loading';S.chars={};render(true);if(!col){col=serverCol();unsub=col.onSnapshot(onSnap)}else col.poll()}
  catch(e){S.loginMsg=e.message||'Something went wrong.';render(true);const f=$(e.message&&/invite/i.test(e.message)?'#lgInvite':'#lgPass');if(f)f.focus()}
 }
 
@@ -594,6 +599,9 @@ function render(force){
  if(S.view==='char'&&c&&c.draft)S.view='create';
  let h='';
  if(S.view==='login')h=vLogin();
+ else if(S.view==='pwNew')h=vPwNew();
+ else if(S.view==='account')h=vAccount();
+ else if(S.view==='admin')h=vAdmin();
  else if(S.view==='list')h=vList();
  else if(S.view==='import')h=vImport();
  else if(S.view==='edit')h=vEdit();
@@ -619,11 +627,67 @@ function vList(){
   h+=`<button class="cc" data-a="open" data-id="${esc(c.id)}"><div class="row" style="gap:12px;width:100%"><div class="av" style="background:${bg};color:${fg}">${esc(initials(c.name))}</div><div style="flex:1"><div class="serif" style="font-size:20px">${esc(c.name)}</div><div class="mute" style="font-size:13px">${esc([c.ancestry,c.cls].filter(Boolean).join(' '))} · Level ${c.level}</div></div>${c.combat.round>1||c.combat.used.some(Boolean)?'<span class="chip" style="background:var(--gold);color:var(--gold-ink)">In combat</span>':''}</div>
   <div style="width:100%"><div class="row" style="justify-content:space-between;font-size:13px;margin-bottom:6px"><span class="mute">HP</span><b>${hp} / ${s.maxHP}</b></div><div class="bar" style="height:8px"><i style="width:${clamp(Math.round(hp/s.maxHP*100),0,100)}%;background:${hpCol(hp,s.maxHP)}"></i></div></div>
   ${cm.length?`<div style="font-size:13px;color:var(--purple)">${esc(cm.map(k=>cap(k)+(CONDS[k]&&CONDS[k].v?' '+s.cm[k]:'')).join(' · '))}</div>`:''}</button>`}
- h+=`<button class="btn gold" style="height:52px;font-size:16px;margin-top:6px" data-a="new">+ New character</button><button class="btn line" data-a="import">Import (Pathbuilder or Path-Doer file)</button>${list.length?`<button class="btn line" data-a="export">Export all characters</button>`:''}${SRV&&S.canInstall?`<button class="btn line" data-a="install">Install as app</button>`:''}${SRV&&S.user?`<button class="btn line sm" style="align-self:center;margin-top:8px" data-a="logout">Sign out (${esc(S.user)})</button>`:''}</div>`;
+ h+=`<button class="btn gold" style="height:52px;font-size:16px;margin-top:6px" data-a="new">+ New character</button><button class="btn line" data-a="import">Import (Pathbuilder or Path-Doer file)</button>${list.length?`<button class="btn line" data-a="export">Export all characters</button>`:''}${SRV&&S.canInstall?`<button class="btn line" data-a="install">Install as app</button>`:''}${SRV&&S.user?`<div class="row" style="justify-content:center;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn line sm" data-a="account">Account (${esc(S.user)})</button>${S.admin?`<button class="btn line sm" data-a="admin">Admin</button>`:''}</div>`:''}</div>`;
  return h;
 }
 const hpCol=(hp,m)=>hp/m>.5?'#5BC68D':hp/m>.25?'#E8A956':'#F07167';
 
+/* ---------- account, forced password change, admin (self-hosted version only) ---------- */
+const dShort=d=>d?new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short'})+(new Date(d).getFullYear()!==new Date().getFullYear()?' '+new Date(d).getFullYear():''):'';
+function ago(d){if(!d)return 'never';const h=(Date.now()-new Date(d))/36e5;return h<24?'today':h<48?'yesterday':h<24*14?Math.floor(h/24)+' days ago':dShort(d)}
+function vPwNew(){return `<div class="list" style="max-width:420px"><div style="padding:24px 4px 4px;display:flex;flex-direction:column;gap:4px"><div class="lab" style="color:var(--gold)">Path-Doer</div><h1 class="serif" style="font-size:30px">Choose a new password</h1><div class="mute" style="font-size:14px">An admin reset your password. Choose your own to continue.</div></div>
+ <form class="card" id="pwNewForm">${lastPw?'':`<label class="fld"><span>Temporary password</span><input class="in" id="pwOld" type="password" autocomplete="current-password" required></label>`}
+ <label class="fld"><span>New password (at least 8 characters)</span><input class="in" id="pwA" type="password" autocomplete="new-password" required></label>
+ <label class="fld"><span>New password again</span><input class="in" id="pwB" type="password" autocomplete="new-password" required></label>
+ ${S.pwMsg?`<div role="alert" style="color:var(--red)">${esc(S.pwMsg)}</div>`:''}<button class="btn gold" type="submit">Save and continue</button></form></div>`}
+function vAccount(){return `<div class="list" style="max-width:480px"><div class="row"><button class="btn line sm" data-a="toList" aria-label="Back">${ICON.back}</button><h1 class="serif" style="font-size:26px">Account</h1></div>
+ <div class="card" style="gap:4px"><span class="lab">Signed in as</span><div style="font-size:18px"><b>${esc(S.user)}</b>${S.admin?' <span class="chip">Admin</span>':''}</div></div>
+ <form class="card" id="pwForm"><span class="lab">Change password</span>
+ <label class="fld"><span>Current password</span><input class="in" id="pwOld" type="password" autocomplete="current-password" required></label>
+ <label class="fld"><span>New password (at least 8 characters)</span><input class="in" id="pwA" type="password" autocomplete="new-password" required></label>
+ <label class="fld"><span>New password again</span><input class="in" id="pwB" type="password" autocomplete="new-password" required></label>
+ ${S.pwMsg?`<div role="alert" style="color:${S.pwOk?'var(--green)':'var(--red)'}">${esc(S.pwMsg)}</div>`:''}<button class="btn gold" type="submit">Change password</button><div class="mute" style="font-size:13px">Your other devices will be signed out.</div></form>
+ <button class="btn line" data-a="logout">Sign out</button></div>`}
+async function savePw(forced){const a=$('#pwA').value,b=$('#pwB').value,old=forced&&lastPw?lastPw:($('#pwOld')||{}).value||'';
+ if(a!==b){S.pwMsg='The two new passwords are not the same.';S.pwOk=false;render(true);return}
+ try{await api('POST','/api/account',{old,password:a});lastPw='';S.pwMsg=forced?'':'Password changed.';S.pwOk=true;if(forced){S.view='list';S.sync='loading';if(!col){col=serverCol();unsub=col.onSnapshot(onSnap)}else col.poll();toast('Password saved')}}
+ catch(e){S.pwMsg=e.message||'Something went wrong.';S.pwOk=false;if(forced&&/Current password/.test(S.pwMsg)){lastPw='';S.pwMsg='Enter the temporary password again.'}}
+ render(true)}
+function inviteUrl(code){return location.origin+'/?invite='+encodeURIComponent(code)}
+function invState(i){return i.state==='used'?`<span style="color:var(--green)">Used by <b>${esc(i.usedBy)}</b> · ${dShort(i.usedAt)}</span>`:i.state==='off'?'<span class="mute">Switched off</span>':i.state==='expired'?'<span class="mute">Expired '+dShort(i.expires)+'</span>':`<span style="color:var(--gold)">Open · until ${dShort(i.expires)}</span>`}
+function vAdmin(){const D=S.adm||{},tab=D.tab||'inv';
+ let h=`<div class="list" style="max-width:640px"><div class="row"><button class="btn line sm" data-a="toList" aria-label="Back">${ICON.back}</button><h1 class="serif" style="font-size:26px;flex:1">Admin</h1></div>
+ <div class="seg"><button data-a="admTab" data-v="inv" aria-pressed="${tab==='inv'}">Invites</button><button data-a="admTab" data-v="acc" aria-pressed="${tab==='acc'}">Accounts${D.users?' ('+D.users.length+')':''}</button></div>`;
+ if(D.err)h+=`<div class="card" role="alert" style="color:var(--red)">${esc(D.err)}</div>`;
+ if(tab==='inv'){
+  h+=`<div class="card" style="gap:8px"><span class="lab">New invite</span><div class="mute" style="font-size:14px">Each code works once and stays open for ${D.days||14} days.</div>
+  <label class="fld"><span>Who is it for? (optional)</span><input class="in" id="invNote" maxlength="60" placeholder="For example: Jan" autocomplete="off"></label><button class="btn gold" data-a="invNew">Make invite</button></div>`;
+  if(D.fresh)h+=`<div class="card" style="gap:10px;border:1px solid var(--gold)"><span class="lab">New invite${D.fresh.note?' for '+esc(D.fresh.note):''}</span><div class="serif" style="font-size:30px;letter-spacing:.06em">${esc(D.fresh.code)}</div><div class="mute" style="font-size:13px;word-break:break-all">${esc(inviteUrl(D.fresh.code))}</div>
+   <div class="row" style="gap:8px"><button class="btn gold" style="flex:1" data-a="invShare" data-code="${esc(D.fresh.code)}">Share link</button><button class="btn line" style="flex:1" data-a="invCopy" data-code="${esc(D.fresh.code)}">Copy link</button></div></div>`;
+  const L=D.invites;
+  if(!L)h+=`<div class="card mute">Loading…</div>`;
+  else if(!L.length)h+=`<div class="card mute">No invites yet.</div>`;
+  else{h+=`<div class="lab" style="padding:4px 4px 0">All invites</div>`;for(const i of L)h+=`<div class="card" style="gap:6px;padding:12px 14px"><div class="row" style="justify-content:space-between;gap:8px"><b style="letter-spacing:.04em">${esc(i.code)}</b><span style="font-size:13px;text-align:right">${invState(i)}</span></div>
+   ${i.note||i.by?`<div class="mute" style="font-size:13px">${i.note?'For '+esc(i.note):''}${i.note&&i.by?' · ':''}${i.by?'made by '+esc(i.by)+' on '+dShort(i.created):''}</div>`:''}
+   ${i.state==='open'?`<div class="row" style="gap:8px"><button class="btn line sm" data-a="invShare" data-code="${esc(i.code)}">Share</button><button class="btn line sm" data-a="invCopy" data-code="${esc(i.code)}">Copy link</button><span style="flex:1"></span><button class="btn line sm" data-a="invOff" data-code="${esc(i.code)}">Switch off</button></div>`:''}</div>`}
+ } else {
+  const U=D.users;
+  if(!U)h+=`<div class="card mute">Loading…</div>`;
+  else for(const u of U)h+=`<div class="card" style="gap:8px;padding:12px 14px"><div class="row" style="gap:8px;align-items:baseline;flex-wrap:wrap"><b style="font-size:17px">${esc(u.username)}</b>${u.me?'<span class="chip">You</span>':''}${u.admin?'<span class="chip" style="background:var(--gold);color:var(--gold-ink)">Admin</span>':''}${u.mustChange?'<span class="chip">Waiting for new password</span>':''}</div>
+   <div class="mute" style="font-size:13px">${plural(u.characters,'character')} · joined ${dShort(u.created)} · last seen ${ago(u.lastSeen)}${u.invite?' · '+(u.invite==='shared code'?'shared code':'invite '+esc(u.invite)):''}</div>
+   ${u.me?'':`<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn line sm" data-a="accReset" data-id="${u.id}">Reset password</button>${u.fixedAdmin?'':`<button class="btn line sm" data-a="accAdmin" data-id="${u.id}" data-on="${u.admin?0:1}">${u.admin?'Remove admin':'Make admin'}</button>`}<span style="flex:1"></span>${u.fixedAdmin?'<span class="mute" style="font-size:12px">Admin in server settings</span>':`<button class="btn line sm" style="color:var(--red)" data-a="accDel" data-id="${u.id}">Remove</button>`}</div>`}</div>`;
+ }
+ return h+'</div>'}
+function vAdmOv(){const o=S.ov,u=((S.adm||{}).users||[]).find(x=>x.id===o.id)||{username:o.name||''};
+ const box=(title,body)=>`<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="${esc(title)}"><h2 class="serif" style="font-size:22px">${esc(title)}</h2>${body}</div></div>`;
+ if(o.adm==='reset')return box('Reset password for '+u.username+'?',`<div style="font-size:15px">They get a temporary password, are signed out everywhere, and choose a new password the next time they sign in. Their characters stay.</div><div class="row" style="gap:8px"><button class="btn line" style="flex:1" data-a="closeOv">Cancel</button><button class="btn gold" style="flex:1" data-a="accResetGo" data-id="${o.id}">Reset password</button></div>`);
+ if(o.adm==='pw')return box('Temporary password for '+o.name,`<div class="serif" style="font-size:28px;letter-spacing:.06em;user-select:all">${esc(o.pw)}</div><div style="font-size:15px">Send this to ${esc(o.name)}. It's shown only now. When they sign in with it, they choose their own password.</div><div class="row" style="gap:8px"><button class="btn line" style="flex:1" data-a="pwCopy">Copy</button><button class="btn gold" style="flex:1" data-a="closeOv">Done</button></div>`);
+ if(o.adm==='del')return box('Remove '+u.username+'?',`<div style="font-size:15px">This deletes the account and ${u.characters?'their '+plural(u.characters,'character'):'everything in it'} for good. It can't be undone. If they might want their characters, ask them to export first.</div><label class="fld"><span>Type ${esc(u.username)} to confirm</span><input class="in" id="delName" autocomplete="off" autocapitalize="none" spellcheck="false"></label><div class="row" style="gap:8px"><button class="btn line" style="flex:1" data-a="closeOv">Cancel</button><button class="btn" style="flex:1;background:var(--red);color:#fff" data-a="accDelGo" data-id="${o.id}">Remove for good</button></div>`);
+ return ''}
+async function admLoad(){const D=S.adm=S.adm||{tab:'inv'};D.err='';
+ try{const [a,b]=await Promise.all([api('GET','/api/admin/invites'),api('GET','/api/admin/users')]);D.invites=a.invites;D.days=a.days;D.users=b.users}
+ catch(e){D.err=e.code==='server'&&/admin/i.test(e.message||'')?'You are no longer an admin.':(e.message||'Could not load.');if(/no longer an admin/.test(D.err))S.admin=false}}
+async function copyText(t,msg){try{await navigator.clipboard.writeText(t);toast(msg||'Copied')}catch(e){toast('Copy failed: select the text and copy it')}}
 function vImport(){
  return `<div class="list"><div class="row"><button class="btn line sm" data-a="toList" aria-label="Back">${ICON.back}</button><h1 class="serif" style="font-size:26px">Import characters</h1></div>
  <div class="card"><div class="mute" style="font-size:14px">Paste a Pathbuilder export or a Path-Doer export, or choose the file.</div><div class="lab">From Pathbuilder</div><ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px"><li>In Pathbuilder 2e, open your character's menu and choose <b>Export</b>, then <b>Export JSON</b>.</li><li>Open the link it gives you. You'll see a page of text.</li><li>Copy all of it and paste it below, or save it as a file and choose the file.</li></ol></div>
@@ -812,6 +876,7 @@ function vAbout(){const a=LIB.about||{};return `<div class="ov" data-a="closeOv"
  <p style="margin:0;font-size:13px;color:#D5D8DE"><b>Attribution:</b> This product is based on the following Licensed Material: ${esc((a.sources||[]).join('; '))}, © Paizo Inc.</p>
  <p style="margin:0;font-size:13px;color:#D5D8DE"><b>Reserved Material:</b> elements that are not rules, such as names of places, deities, characters and lore, are not licensed under the ORC License and remain the property of their owners.</p></div></div>`}
 function vOverlay(c){
+ if(S.ov&&S.ov.adm)return vAdmOv();
  if(S.ov==='addCond'){
   const q=S.ovq.trim().toLowerCase();const ks=Object.keys(CONDS).filter(k=>!q||k.includes(q));
   return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Add condition"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Add condition</h2><span class="mute" style="font-size:13px;flex:1;text-align:right;padding-right:8px">★ = favourite</span><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div><input class="in" id="ovq" data-ui="ovq" placeholder="Search" value="${esc(S.ovq)}" aria-label="Search conditions"><div id="ovlist" style="display:flex;flex-direction:column;gap:6px">${ovList(ks)}</div></div></div>`;
@@ -1438,6 +1503,23 @@ const A={
  export(){S.ov='export'},
  async copyExport(){try{await navigator.clipboard.writeText(exportText());toast('Copied')}catch(e){const t=$('#expText');if(t){t.focus();t.select()}toast('Select the text and copy it')}},
  loginMode(e){S.loginMode=e.dataset.v;S.loginMsg=''},
+ account(){S.view='account';S.pwMsg=''},
+ async admin(){S.view='admin';S.adm=Object.assign({tab:'inv'},S.adm,{fresh:null});render(true);await admLoad()},
+ admTab(e){S.adm.tab=e.dataset.v},
+ async invNew(){const note=($('#invNote')||{}).value||'';try{const r=await api('POST','/api/admin/invites',{note});S.adm.fresh=r;toast('Invite made')}catch(e){S.adm.err=e.message}await admLoad()},
+ async invShare(e){const url=inviteUrl(e.dataset.code);const text='You\'re invited to Path-Doer, our Pathfinder 2e character app. Open this link to make your account (works once):';
+  if(navigator.share){try{await navigator.share({title:'Path-Doer invite',text,url});return}catch(x){if(x&&x.name==='AbortError')return}}
+  await copyText(text+' '+url,'Invite copied, paste it in a message')},
+ async invCopy(e){await copyText(inviteUrl(e.dataset.code),'Link copied')},
+ async invOff(e){try{await api('POST','/api/admin/invites/'+encodeURIComponent(e.dataset.code)+'/off');toast('Invite switched off');if(S.adm.fresh&&S.adm.fresh.code===e.dataset.code)S.adm.fresh=null}catch(x){toast(x.message||'Failed')}await admLoad()},
+ accReset(e){S.ov={adm:'reset',id:num(e.dataset.id)}},
+ async accResetGo(e){try{const r=await api('POST','/api/admin/users/'+e.dataset.id+'/reset');S.ov={adm:'pw',name:r.username,pw:r.password}}catch(x){S.ov=null;toast(x.message||'Failed')}await admLoad()},
+ async pwCopy(){await copyText(S.ov.pw)},
+ async accAdmin(e){try{await api('POST','/api/admin/users/'+e.dataset.id+'/admin',{admin:e.dataset.on==='1'});toast(e.dataset.on==='1'?'Now an admin':'No longer an admin')}catch(x){toast(x.message||'Failed')}await admLoad()},
+ accDel(e){S.ov={adm:'del',id:num(e.dataset.id)}},
+ async accDelGo(e){const u=(S.adm.users||[]).find(x=>x.id===num(e.dataset.id));if(!u)return;
+  if((($('#delName')||{}).value||'').trim()!==u.username){toast('Type the username exactly to confirm');const f=$('#delName');if(f)f.focus();return 'keep'}
+  try{await api('DELETE','/api/admin/users/'+u.id);S.ov=null;toast(u.username+' removed')}catch(x){S.ov=null;toast(x.message||'Failed')}await admLoad()},
  async logout(){try{await api('POST','/api/logout')}catch(e){}location.reload()},
  async install(){if(!deferredInstall)return;deferredInstall.prompt();try{await deferredInstall.userChoice}catch(e){}deferredInstall=null;S.canInstall=false},
  libOpen(e){const c=cur(),id=e.dataset.id;S.ov={lib:id};if(c){c.ui.recent=[id,...(c.ui.recent||[]).filter(x=>x!==id)].slice(0,12);save(c)}},
@@ -1494,7 +1576,7 @@ document.addEventListener('click',e=>{
  const f=A[t.dataset.a];if(!f)return;
  e.preventDefault();
  const r=f(t);
- Promise.resolve(r).then(()=>render(true));
+ Promise.resolve(r).then(v=>{if(v!=='keep')render(true)});
 });
 document.addEventListener('input',e=>{
  const t=e.target;
@@ -1523,7 +1605,7 @@ document.addEventListener('change',e=>{
   setPath(S.draft,t.dataset.d,v);if(t.dataset.r)render(true)}
 });
 document.addEventListener('toggle',e=>{if(e.target.id==='storeD')S.storeOpen=e.target.open;if(e.target.id==='moreF')S.moreF=e.target.open;if(e.target.id==='lvMore')S.lvMore=e.target.open},true);
-document.addEventListener('submit',e=>{if(e.target.id==='loginForm'){e.preventDefault();doLogin()}});
+document.addEventListener('submit',e=>{if(e.target.id==='loginForm'){e.preventDefault();doLogin()}if(e.target.id==='pwForm'||e.target.id==='pwNewForm'){e.preventDefault();savePw(e.target.id==='pwNewForm')}});
 document.addEventListener('focusout',()=>setTimeout(()=>{if(needRender&&!busyField())render()},0));
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.ov){S.ov=null;render(true)}if(e.key==='Enter'&&e.target.id==='amt'){e.target.blur()}});
 

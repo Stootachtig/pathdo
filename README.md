@@ -12,18 +12,34 @@ You need Docker with the compose plugin, and a reverse proxy with https in front
 mkdir path-doer && cd path-doer
 curl -O https://raw.githubusercontent.com/Stootachtig/pathdo/main/docker-compose.yml
 curl -o .env https://raw.githubusercontent.com/Stootachtig/pathdo/main/.env.example
-nano .env                      # set POSTGRES_PASSWORD and INVITE_CODE
+nano .env                      # set POSTGRES_PASSWORD (and later ADMIN_USERS)
 docker compose up -d
 ```
 
 The app listens on port `8080` (change with `PATHDOER_PORT`). Point your reverse proxy at it.
+
+### Accounts and admins
+
+1. Open the app and create your own account. On a new, empty server the first account needs no code.
+2. Put your username in `ADMIN_USERS` in `.env` and run `docker compose up -d`. You now see an **Admin** button on the character list.
+3. On the Admin screen:
+   - **Invites:** make one-time invite links. Each works once and expires after `INVITE_DAYS` days (default 14). You can switch off unused ones.
+   - **Accounts:** see every account (characters, joined, last seen, which invite they used).
+     - **Reset password** gives a temporary password; the player chooses their own at next sign-in.
+     - **Make admin / Remove admin** hands out admin rights.
+     - **Remove** deletes an account and its characters.
+
+Players change their own password under **Account** on the character list.
 
 ### Settings (`.env`)
 
 | Setting | What it does |
 |---|---|
 | `POSTGRES_PASSWORD` | Database password, used only between the app and the database. |
-| `INVITE_CODE` | Code testers need to create an account. Empty = anyone with the address can sign up. |
+| `ADMIN_USERS` | Usernames that are always admin, comma separated. More admins can be made on the Admin screen. |
+| `INVITE_CODE` | Optional shared code anyone can use to sign up. Empty = sign up only with one-time invites from the Admin screen. |
+| `INVITE_DAYS` | Days a one-time invite stays usable (default 14). |
+| `OPEN_SIGNUP` | `true` = anyone with the address can sign up without a code. Default `false`. |
 | `ALLOW_SIGNUP` | `false` stops new accounts; existing users can still sign in. |
 | `COOKIE_SECURE` | `true` behind https (default). `false` only for testing over plain http. |
 | `PATHDOER_PORT` | Port on the host. |
@@ -50,12 +66,16 @@ Every push to `main` builds a new image automatically (GitHub Actions › "Build
 docker compose pull && docker compose up -d
 ```
 
-### Admin tasks
+### Admin tasks from the command line
+
+Everything below can also be done on the Admin screen in the app.
 
 ```bash
 docker compose exec app node server/admin.js list
 docker compose exec app node server/admin.js reset-password <username> <new-password>
 docker compose exec app node server/admin.js delete-user <username>
+docker compose exec app node server/admin.js make-admin <username>
+docker compose exec app node server/admin.js remove-admin <username>
 ```
 
 ## Pulling the image (registry access)

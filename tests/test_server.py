@@ -72,7 +72,7 @@ with sync_playwright() as p:
     register(C, user + "b", "another-pass-2", "dragon")
     ok("No characters yet" in C.inner_text("#app"), "second user has an empty, private list")
     # sign out
-    A.click("[data-a=logout]"); A.wait_for_timeout(1500)
+    A.click("[data-a=account]"); A.click("[data-a=logout]"); A.wait_for_timeout(1500)
     ok(A.locator("#loginForm").count() == 1, "sign out shows sign-in")
     login(A, user, "wrong-password")
     ok("Wrong username or password" in A.inner_text("#app"), "wrong password refused")

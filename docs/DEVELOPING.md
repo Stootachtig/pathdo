@@ -28,7 +28,7 @@ public/
   icons/                app icons
 server/
   server.js             Node HTTP server: static files, auth, character API (only dependency: pg)
-  admin.js              admin CLI (list users, reset password, delete user)
+  admin.js              admin CLI (list users, reset password, delete user, make/remove admin)
 scripts/
   buildlib.py           builds public/lib/*.json from the Foundry VTT PF2e dataset
   rules_cards.py        writes public/lib/rules.json (hand-written quick rules cards)
@@ -82,7 +82,10 @@ cd public && python3 -m http.server 8765    # http://localhost:8765
 |---|---|---|
 | `PORT` | `8080` | Port inside the container. |
 | `DATABASE_URL` | – | Postgres connection string. Otherwise the standard `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE` are used (that's what compose sets). |
-| `INVITE_CODE` | empty | When set, sign-up requires this code. |
+| `INVITE_CODE` | empty | Optional shared sign-up code. One-time invites work alongside it. |
+| `OPEN_SIGNUP` | `false` | `true` lets anyone sign up without a code when `INVITE_CODE` is empty. Otherwise sign-up needs a one-time invite (except the very first account on an empty server). |
+| `ADMIN_USERS` | empty | Comma-separated usernames that are always admin (set at start-up and on each request; can't be demoted or removed in the app). |
+| `INVITE_DAYS` | `14` | Lifetime of one-time invites. |
 | `ALLOW_SIGNUP` | `true` | `false` disables new accounts. |
 | `COOKIE_SECURE` | `false` (compose: `true`) | Adds `Secure` to the session cookie. Must be `true` behind https. |
 | `SESSION_DAYS` | `180` | Session lifetime. |
@@ -106,7 +109,10 @@ Compose-only variables (`.env`): `POSTGRES_PASSWORD`, `PATHDOER_PORT` (host port
 ### Database schema
 
 ```sql
-users      (id serial pk, username text unique, pass text, created_at timestamptz)
+users      (id serial pk, username text unique, pass text, created_at timestamptz,
+            is_admin bool, must_change bool, last_seen timestamptz, invited_with text)
+invites    (code text pk, note text, created_by → users on delete set null, created_at, expires_at,
+            used_by → users on delete set null, used_name text, used_at, revoked bool)
 sessions   (token text pk, user_id → users on delete cascade, expires_at timestamptz)
 characters (user_id → users on delete cascade, id text, data jsonb, deleted bool,
             rev bigint default nextval('character_rev'), updated_at timestamptz,
@@ -121,15 +127,24 @@ All responses are JSON. Errors look like `{"error": "human readable message"}`.
 
 | Method and path | Auth | Body / query | Returns |
 |---|---|---|---|
-| `GET /api/config` | – | – | `{signup, invite, build}` |
-| `POST /api/register` | – | `{username, password, invite?}` | `{username}` and sets the session cookie |
-| `POST /api/login` | – | `{username, password}` | `{username}` and sets the session cookie |
+| `GET /api/config` | – | – | `{signup, invite, build}` (`invite`: a code is needed to sign up) |
+| `POST /api/register` | – | `{username, password, invite?}` | `{username, admin, mustChange}` and sets the session cookie. `invite` is the shared code or a one-time code (case-insensitive); a one-time code is consumed in the same transaction. |
+| `POST /api/login` | – | `{username, password}` | `{username, admin, mustChange}` and sets the session cookie |
 | `POST /api/logout` | cookie | – | `{ok}` and clears the cookie |
-| `GET /api/me` | cookie | – | `{username}`, or 401 |
+| `GET /api/me` | cookie | – | `{username, admin, mustChange}`, or 401 |
 | `GET /api/chars?since=<rev>` | cookie | – | `{rev, chars: [{id, deleted, data}]}`: everything changed after `rev` (use `0` for all) |
 | `PUT /api/chars/:id` | cookie | the character JSON (max 1 MB) | `{ok}` (upsert) |
 | `DELETE /api/chars/:id` | cookie | – | `{ok}` (soft delete) |
-| `POST /api/account` | cookie | `{old, password}` | `{ok}` (change password) |
+| `POST /api/account` | cookie | `{old, password}` | `{ok}` (change password; clears `mustChange`, ends the user's other sessions) |
+| `GET /api/admin/users` | admin | – | `{users: [{id, username, admin, fixedAdmin, created, lastSeen, invite, characters, mustChange, me}]}` |
+| `POST /api/admin/users/:id/reset` | admin | – | `{username, password}`: a temporary password, shown once. Ends their sessions and sets `mustChange`. |
+| `POST /api/admin/users/:id/admin` | admin | `{admin: bool}` | `{ok}` (not for yourself or `ADMIN_USERS` accounts) |
+| `DELETE /api/admin/users/:id` | admin | – | `{ok}`: deletes the account and its characters (not yourself or `ADMIN_USERS` accounts) |
+| `GET /api/admin/invites` | admin | – | `{days, invites: [{code, note, by, created, expires, usedBy, usedAt, revoked, state}]}` (`state`: open, used, off, expired; newest 200) |
+| `POST /api/admin/invites` | admin | `{note?}` | `{code, note, expires}` |
+| `POST /api/admin/invites/:code/off` | admin | – | `{ok}` (switches off an unused invite) |
+
+Invite links are `/?invite=CODE`: the app opens sign-up with the code filled in and removes it from the address bar.
 
 Rules: usernames are 3–32 characters from `[A-Za-z0-9_.-]`, passwords are at least 8 characters, character ids match `^[A-Za-z0-9_-]{1,64}$`.
 
@@ -141,6 +156,8 @@ Rules: usernames are 3–32 characters from `[A-Za-z0-9_.-]`, passwords are at l
 docker compose exec app node server/admin.js list
 docker compose exec app node server/admin.js reset-password <username> <new-password>   # also ends their sessions
 docker compose exec app node server/admin.js delete-user <username>                     # also deletes their characters
+docker compose exec app node server/admin.js make-admin <username>
+docker compose exec app node server/admin.js remove-admin <username>
 ```
 
 ## 6. Front-end
@@ -265,6 +282,7 @@ pip install playwright && python -m playwright install chromium
 | `test_spells.py` | Per-class spell counts (repertoire, spellbook, familiar, dirge, prepared casters), spells-per-day tables, new spells during level-up and the checklist line for unpicked spells |
 | `test_levelup.py` | Level-up guide: plan per class, HP, feat pickers, proficiency suggestions, skill increase, partial boosts, drafts, to-dos, undo, update from Pathbuilder |
 | `test_server.py` | The real container stack: accounts, invite code, sync between two browsers, export and import, user isolation, restart persistence, admin CLI |
+| `test_admin.py` | A fresh stack with `ADMIN_USERS=boss` and no `INVITE_CODE`: first account without code, one-time invites (link prefill, single use, switched off, expired), accounts list, password reset with forced change, Account screen, admin rights, account removal, admin API access control |
 
 Run the front-end tests against a static server:
 
@@ -281,6 +299,14 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 COMPOSE_DIR=. python3 tests/test_server.py
 ```
 
+The admin test needs an empty database (`docker compose down -v` first) and `.env` with `ADMIN_USERS=boss`, an empty `INVITE_CODE` and `PATHDOER_PORT=8091`:
+
+```bash
+SERVER_URL=http://localhost:8091/ COMPOSE_DIR=. python3 tests/test_admin.py
+```
+
+Run each server test once per start of the stack: the sign-in rate limit (20 attempts per 10 minutes) trips if you repeat them back to back.
+
 Optional environment variables: `APP_URL`, `SERVER_URL`, `COMPOSE_DIR`, `OUT_DIR` (screenshots), and `CHROME` (path to a Chrome binary; otherwise Playwright's Chromium is used).
 
 ## 10. Operations
@@ -292,7 +318,7 @@ Optional environment variables: `APP_URL`, `SERVER_URL`, `COMPOSE_DIR`, `OUT_DIR
 
 ## 11. Known limitations and ideas
 
-- No e-mail or self-service password reset (use the admin CLI).
+- No e-mail or self-service password reset: an admin resets passwords on the Admin screen.
 - Sync is polling-based (15 s); live push (SSE or websockets) would make it instant.
 - Last writer wins per character; there's no merge of edits made at the same moment.
 - Pathbuilder exports don't include armor penalties or item Bulk; players check these under Edit after importing.
