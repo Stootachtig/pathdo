@@ -172,6 +172,7 @@ docker compose exec app node server/admin.js remove-admin <username>
 | Rules engine | `mods()` applies bonus and penalty stacking (status, circumstance and item; the highest of each type counts, bonuses and penalties are counted separately); `stats()` derives AC, saves, Perception, skills, strikes with multiple attack penalty, max HP, speed, Bulk and actions per turn |
 | Import / export | `fromPB()` reads Pathbuilder 2e JSON exports; `importPD()` and `exportText()` handle the `{"format":"path-doer"}` export; `mergePB()` updates a build from a new Pathbuilder export while keeping live state |
 | Character creator | `vCreate()` steps through a draft character (`draft: true`, choices in `cr`); `buildChar()` is a pure function that turns the choices into a full level 1 character, used for the review and for Create; `crAttrs()` applies boosts and flaws; `libWeapon()` turns a library weapon into a Strike |
+| Casting | `vPlaySpells()` draws slots, prepared chips and pinned spells on Play; `castOpts()` lists what a spell can be cast with (prepared slot, slot of a rank, focus point, innate use, archetype slot) and `castGo` spends it, adds a sustain reminder and optionally the buff effect; `heightText()` reads the Heightened lines for the chosen rank; `S.lastCast` holds one undo; `restGo` is the night's rest |
 | Spells from choices | `grantSources()` collects feats, heritage and background with library `gs`; `grantState()` decides what's still open; `addGrantSpell()` files a spell in the right group and raises the focus pool; `archInfo()` derives archetype slots and proficiency from the Basic/Expert/Master Spellcasting feats; `spellProf()` is the single Remaster spell proficiency (highest of class, archetype, innate); `syncGrantTodo()` keeps one checklist line in step |
 | Level-up | `lvPlan()` reads the class progression from the library (`prog` on class entries); `lvInit()` holds a draft in `character.lvl`; `applyLvl()` is a pure function used for both the review and confirming; `lvlUndo` keeps a snapshot for undo |
 | Storage | `connect()` chooses Claude db, own server (`connectServer()` / `serverCol()`) or `localStorage`; `save()` debounces, `flush()` writes, `onSnap()` merges incoming changes (skipping characters with an edit still on its way) |
@@ -199,10 +200,12 @@ Conventions:
   shield: {on, name, ac, hard, max, bt, hp},
   weapons: [{name, cat, attr, die, striking, pot, dtype, dmgAttr, agile, traits, extra, dmgBonus, rank?}],
   spell: {on, trad, attr, rank, slots: {1: {max, used}},
-          list: [{name, rank, lib?, src?, g?: 'focus'|'innate'|'x', per?: 'day'|'will', used?}],
+          list: [{name, rank, lib?, src?, g?: 'focus'|'innate'|'x', per?: 'day'|'will', used?, pin?}],
+          prep?: {rank: [{name, lib?, cast}]},           // prepared casters: what's in each slot today (0 = cantrips)
           x?: {of, trad, attr, used: {rank: 0|1}},   // archetype spellcasting (slots computed from feats)
           done?: [source names marked "Not needed"]},
   focus: {max, cur, src?: [sources that raised the pool]},
+  settings?: {hideHero}, sustain?: [{name, lib}],   // per-character settings; spells being sustained
   focus: {max, cur}, hero,
   conds: [{k, v}], effects: [{id, key, name, mods: [{type, amt, tg}], until, left}],
   combat: {round, used: [bool], reaction, raised},
@@ -288,6 +291,7 @@ pip install playwright && python -m playwright install chromium
 | `test_library.py` | Library search (including typos), filters, cards, adding to the character, applying effects, Pathbuilder enrichment, the device-only fallback |
 | `test_creator.py` | Level 1 character creator: ancestry/heritage/background/class pickers, boosts and flaws, skills count, background feat, spells, gear with money, drafts across reloads, review numbers |
 | `test_grants.py` | Spells from feats and other choices: checklist line, "Spells from your choices" card, innate cantrip pick (heritage and ancestry feat), once-per-day innate spell and Play count, focus spell raising focus points, archetype spellcasting set-up and slots from Basic Spellcasting, Not needed |
+| `test_casting.py` | Settings (hide hero points, per character), counters in spell pickers, preparing spells (wizard), pinned spells and prepared chips on Play, Cast with prepared slots, undo, heightened text, rest (HP, prepared spells back), spontaneous slots (bard), Cast and apply effect, sustain reminder |
 | `test_wake.py` | Keep-screen-on button on Play (Screen Wake Lock, with a stand-in lock): on/off, taken again when the app is visible again, remembered per device, message when the browser refuses |
 | `test_spells.py` | Per-class spell counts (repertoire, spellbook, familiar, dirge, prepared casters), spells-per-day tables, new spells during level-up and the checklist line for unpicked spells |
 | `test_levelup.py` | Level-up guide: plan per class, HP, feat pickers, proficiency suggestions, skill increase, partial boosts, drafts, to-dos, undo, update from Pathbuilder |
