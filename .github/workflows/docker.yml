@@ -2,8 +2,12 @@ name: Build and publish image
 
 # Every push to main builds a new image and publishes it to GitHub Container Registry:
 #   ghcr.io/stootachtig/pathdo:latest     newest build from main
+#   ghcr.io/stootachtig/pathdo:0.1.<n>    build number: goes up with every build from main, so tools that
+#                                         follow the highest version (Argo CD Image Updater, semver strategy)
+#                                         deploy each new build without extra configuration
 #   ghcr.io/stootachtig/pathdo:sha-xxxxxxx a specific build
-#   ghcr.io/stootachtig/pathdo:1.2.0      when you push a tag v1.2.0
+#   ghcr.io/stootachtig/pathdo:1.2.0      when you push a tag v1.2.0 (note: a v-tag of 0.2 or higher would
+#                                         outrank the build numbers, so automatic deploys would stop moving)
 on:
   push:
     branches: [main]
@@ -50,6 +54,7 @@ jobs:
           images: ${{ env.IMAGE }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=0.1.${{ github.run_number }},enable={{is_default_branch}}
             type=sha
             type=semver,pattern={{version}}
             type=ref,event=pr

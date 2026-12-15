@@ -252,15 +252,17 @@ Or run **Actions › Update rules library › Run workflow**. It also runs on th
 
 - **Triggers:** pushes to `main`, tags `v*`, pull requests (build only, no push), and manual runs.
 - **Steps:** syntax-checks the server and validates the library JSON, then builds `linux/amd64` and `linux/arm64` with Buildx/QEMU and pushes to `ghcr.io/stootachtig/pathdo` using the workflow's `GITHUB_TOKEN`. There are no extra secrets.
-- **Tags:** `latest` (default branch), `sha-<short>`, `X.Y.Z` from `vX.Y.Z` tags, and `pr-N` (not pushed).
+- **Tags:** `latest` (default branch), `0.1.<run number>` (default branch), `sha-<short>`, `X.Y.Z` from `vX.Y.Z` tags, and `pr-N` (not pushed).
 
-To make a release:
+**Build numbers and automatic deploys.** Every build from `main` gets the tag `0.1.<n>`, where `n` is the workflow's run number, so it only goes up. The live site (pathdo.natpakker.nl) runs on Kubernetes with Argo CD, whose image updater follows the highest semver tag in GHCR. Each push to `main` is therefore deployed automatically, with no server-side change. Don't push `v*` tags of 0.2 or higher unless you mean to switch to manual releases: they would outrank the build numbers.
+
+To make a manual release anyway:
 
 ```bash
 git tag v1.0.0 && git push origin v1.0.0
 ```
 
-Then pin it on the server with `PATHDOER_TAG=1.0.0` in `.env`.
+Then pin it on a compose server with `PATHDOER_TAG=1.0.0` in `.env`.
 
 Deploying an update: `docker compose pull && docker compose up -d`. If the package is ever made private, servers need `docker login ghcr.io` with a token that has only `read:packages`.
 

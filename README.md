@@ -60,7 +60,7 @@ Players can also export their own characters from the app (character list › Ex
 
 ### Updating
 
-Every push to `main` builds a new image automatically (GitHub Actions › "Build and publish image"). On the server:
+Every push to `main` builds a new image automatically (GitHub Actions › "Build and publish image"), tagged `latest`, `sha-<commit>` and a build number `0.1.<n>` that goes up with every build. Tools that follow the highest version number (for example Argo CD Image Updater with its default semver strategy) deploy each build on their own. With Docker compose, update by hand:
 
 ```bash
 docker compose pull && docker compose up -d
