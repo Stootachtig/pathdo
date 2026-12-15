@@ -244,11 +244,11 @@ const norm=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,''
 function loadLib(){
  if(LIB.ready||LIB.loading)return LIB.loading;
  LIB.err='';LIB.done=0;
- LIB.loading=Promise.all(LIBFILES.map(f=>fetch('lib/'+f+'.json').then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(a=>{LIB.done++;libProg();return a}))).then(parts=>{
+ LIB.loading=Promise.all(LIBFILES.map(f=>fetch('lib/'+f+'.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(a=>{LIB.done++;libProg();return a}))).then(parts=>{
   const all=[].concat(...parts);
   for(const e of all){e._n=norm(e.n);e._w=e._n.split(' ');e._t=(e.tr||[]).join(' ');LIB.byId[e.i]=e}
   LIB.all=all;LIB.ready=true;LIB.loading=null;render();
-  fetch('lib/about.json').then(r=>r.json()).then(a=>{LIB.about=a}).catch(()=>{});
+  fetch('lib/about.json',{cache:'no-cache'}).then(r=>r.json()).then(a=>{LIB.about=a}).catch(()=>{});
  }).catch(err=>{LIB.err="The library couldn't load. Check your connection and try again.";LIB.loading=null;render()});
  return LIB.loading;
 }

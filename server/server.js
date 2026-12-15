@@ -181,7 +181,7 @@ function serveStatic(req, res, rel) {
   const f = loadStatic(rel);
   if (!f) return false;
   const hdr = { 'Content-Type': f.type, ETag: f.etag, Vary: 'Accept-Encoding', ...SEC_HEADERS,
-    'Cache-Control': rel.startsWith('lib/') || rel.startsWith('icons/') ? 'public, max-age=86400' : 'no-cache' };
+    'Cache-Control': rel.startsWith('icons/') ? 'public, max-age=86400' : 'no-cache' };
   if (req.headers['if-none-match'] === f.etag) { res.writeHead(304, hdr); res.end(); return true; }
   const gz = f.gz && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
   if (gz) hdr['Content-Encoding'] = 'gzip';
