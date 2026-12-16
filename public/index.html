@@ -311,18 +311,22 @@ function defaultStores(){return [{id:'worn',name:'Worn',ignore:0,cap:0,self:''},
 const bulkT=b=>{b=String(b??'').trim().toUpperCase();if(b==='L')return 1;const n=parseFloat(b);return Number.isFinite(n)?Math.round(n*10):0};
 const fmtB=t=>{const w=Math.floor(t/10),l=t%10;return (w||!l?w:'')+(w&&l?' · ':'')+(l?l+' L':'')};
 function storeDesc(st){const p=[st.ignore==='all'?'Contents don\'t count':num(st.ignore)>0?'First '+num(st.ignore)+' Bulk inside don\'t count':'Counts fully'];if(num(st.cap))p.push('holds '+num(st.cap)+' Bulk');if(bulkT(st.self))p.push('bag weighs '+st.self);return p.join(' · ')}
+const fistStrike=()=>({name:'Fist',cat:'unarmed',attr:'fin',die:'d4',striking:0,pot:0,dtype:'bludgeoning',dmgAttr:'str',agile:true,traits:'Finesse · Nonlethal · Unarmed',extra:'',dmgBonus:0});
+const fistLast=c=>{const f=c.weapons.filter(w=>w.name==='Fist'&&w.cat==='unarmed');c.weapons=c.weapons.filter(w=>!f.includes(w)).concat(f)};
+const hasUnarmed=c=>(c.weapons||[]).some(w=>w.cat==='unarmed'||/\bfist\b/i.test(w.name||''));
 function blank(){
  return {v:1,id:uid(),name:'New character',ancestry:'',heritage:'',background:'',cls:'',level:1,keyAttr:'str',
   attrs:{str:0,dex:0,con:0,int:0,wis:0,cha:0},hpAnc:8,hpCls:8,hpBonus:0,hpPerLvl:0,speed:25,languages:'',
   prof:{perception:1,fortitude:1,reflex:1,will:1,classDC:1,unarmored:1,light:0,medium:0,heavy:0,unarmed:1,simple:1,martial:0,advanced:0,skills:{}},
   lores:[],armor:{name:'',cat:'unarmored',ac:0,dexCap:99,pot:0,res:0,check:0,spd:0,str:0},
   shield:{on:false,name:'Steel shield',ac:2,hard:5,max:20,bt:10,hp:20},
-  weapons:[],spell:{on:false,trad:'',attr:'int',rank:1,slots:{},list:[]},
+  weapons:[fistStrike()],fistDone:true,spell:{on:false,trad:'',attr:'int',rank:1,slots:{},list:[]},
   focus:{max:0,cur:0},hero:1,
   hp:null,temp:0,conds:[],combat:{round:1,used:[],reaction:false,raised:false},
   feats:[],items:[],sections:[{id:'gear',name:'Gear'}],stores:defaultStores(),ui:{fold:{},gearOpen:false},money:{pp:0,gp:15,sp:0,cp:0},notes:'',effects:[],favs:[{t:'c',k:'frightened'},{t:'c',k:'off-guard'},{t:'c',k:'prone'}],updated:Date.now()};
 }
 function fix(c){ // fill missing fields from blank, for older or imported data
+ if(c&&!c.fistDone&&Array.isArray(c.weapons)){if(!hasUnarmed(c))c.weapons.push(fistStrike());c.fistDone=true}
  const b=blank();
  for(const k in b){ if(c[k]===undefined||c[k]===null&&k!=='hp') c[k]=b[k]; else if(b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k])) c[k]=Object.assign({},b[k],c[k]); }
  c.prof.skills=c.prof.skills||{};
@@ -428,6 +432,7 @@ function fromPB(text){
   c.armor={name:a.display||nm,cat:a.prof||'light',ac:acT.acItemBonus!=null?num(acT.acItemBonus)-pot:(t?t[0]:0),dexCap:acT.acAbilityBonus!=null&&num(acT.acAbilityBonus)<c.attrs.dex?num(acT.acAbilityBonus):(t?t[1]:99),pot,res:RES[a.res]||0,check:t?t[2]:0,spd:t?t[3]:0,str:t?t[4]:0};
   items.push({name:a.display||nm,qty:1,bulk:t?String(Math.max(1,Math.round(t[0]/2))):'1',sec:'aw',store:'worn'});
  }
+ c.weapons=[];
  for(const w of (b.weapons||[])){
   const nm=String(w.display||w.name||'Weapon');const ranged=/bow|crossbow|sling|dart|javelin|blowgun|shuriken|arbalest|pistol|musket|rifle|bomb|chakri/i.test(w.name||'');
   const thrown=/javelin|dart|shuriken|throwing|chakri/i.test(w.name||'');
@@ -444,6 +449,7 @@ function fromPB(text){
   c.weapons.push(wp);items.push({name:nm,qty:num(w.qty,1),bulk:'1',sec:'aw',store:'held'});
  }
  for(const e of (b.equipment||[])){if(!Array.isArray(e))continue;items.push({name:String(e[0]),qty:num(e[1],1),bulk:'',sec:'gear',store:'pack'})}
+ if(!hasUnarmed(c))c.weapons.push(fistStrike());c.fistDone=true;
  c.sections=[{id:'aw',name:'Armor & weapons'},{id:'gear',name:'Gear'}];c.items=items.map(it=>({id:uid(),note:'',fav:false,...it}));
  const sc=(b.spellCasters||[]).find(s=>s&&s.spellcastingType!=='innate')||(b.spellCasters||[])[0];
  if(sc){c.spell.on=true;c.spell.trad=cap(sc.magicTradition||'')+' '+(sc.spellcastingType||'');c.spell.attr=ATTRS.includes(sc.ability)?sc.ability:'int';c.spell.rank=Math.max(1,r(sc.proficiency));
@@ -474,6 +480,7 @@ function sample(){
   money:{pp:0,gp:34,sp:6,cp:2},notes:'Sample character. Edit or delete her any time.'});
  Object.assign(c.prof,{perception:1,fortitude:2,reflex:1,will:2,classDC:1,unarmored:1,light:1,medium:1,heavy:1,unarmed:2,simple:2,martial:2,advanced:0,skills:{athletics:2,diplomacy:1,intimidation:1,medicine:1,religion:1}});
  c.lores=[{name:'Warfare Lore',rank:1}];
+ if(!hasUnarmed(c))c.weapons.push(fistStrike());c.fistDone=true;
  c.hp=null;return c;
 }
 
@@ -597,7 +604,9 @@ async function doLogin(){
 
 /* ---------- render ---------- */
 let needRender=false;
-function busyField(){const a=document.activeElement;return a&&a.closest('#app,#sheet')&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.type!=='checkbox'}
+function busyField(){const a=document.activeElement;if(a&&a.closest('#app,#sheet')&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.type!=='checkbox')return true;
+ // a form in a pop-up that the player has started filling in: don't redraw it in the background (it would lose what they typed)
+ return [...document.querySelectorAll('#sheet input:not([data-ui]),#sheet textarea,#sheet select')].some(x=>x.type==='checkbox'?x.checked!==x.defaultChecked:x.tagName==='SELECT'?[...x.options].some(o=>o.selected!==o.defaultSelected):x.value!==x.defaultValue)}
 function render(force){
  if(!force&&busyField()){needRender=true;return}
  needRender=false;
@@ -832,6 +841,18 @@ function vRest(c){const s=stats(c),hp=c.hp??s.maxHP,gain=Math.max(1,c.attrs.con)
  <div style="display:flex;flex-direction:column;gap:4px">${ch.map(x=>`<div style="font-size:15px">• ${esc(x)}</div>`).join('')}</div>
  <div class="row" style="justify-content:space-between;gap:12px"><span style="font-size:14px">Heal to full instead (for example after Treat Wounds)</span><button class="pick" style="flex:none;min-width:64px" data-a="restFull" aria-pressed="${full}">${full?'On':'Off'}</button></div>
  <div class="row" style="gap:8px"><button class="btn line" style="flex:1" data-a="closeOv">Cancel</button><button class="btn gold" style="flex:1" data-a="restGo">Rest</button></div></div></div>`}
+/* ---------- add gear from the library ---------- */
+const IPCATS=[['','All'],['Weapon','Weapons'],['Armor','Armor'],['Shield','Shields'],['Consumable','Consumables'],['Gear','Gear'],['other','Other']];
+function itemPickRows(c){if(!LIB.ready)return '<div class="card mute">Loading the library…</div>';const q=norm(S.iq||''),k=S.ov.cat||'';
+ const list=LIB.all.filter(e=>e.k==='item'&&(!k||(k==='other'?!['Weapon','Armor','Shield','Consumable','Gear'].includes(e.c):e.c===k))&&(!q||e._n.includes(q)||e._w.some(w=>w.startsWith(q))))
+  .sort((a,b)=>(q?(b._n.startsWith(q)?1:0)-(a._n.startsWith(q)?1:0):0)||(a.r?1:0)-(b.r?1:0)||(a.l||0)-(b.l||0)||a.n.localeCompare(b.n)).slice(0,100);
+ return list.map(e=>{const m=Object.fromEntries(e.m||[]);return `<button class="lrow" data-a="ipPick" data-id="${e.i}"><div style="flex:1;min-width:0"><div class="row" style="gap:6px;align-items:baseline;flex-wrap:wrap"><b>${esc(e.n)}</b><span class="mute" style="font-size:12px">${esc(e.c||'Item')}${e.l?' · level '+e.l:''}${m.Price?' · '+esc(m.Price):''}${e.b?' · Bulk '+esc(e.b):''}</span>${e.r?`<span class="mute" style="font-size:11px">${cap(e.r)}</span>`:''}</div><div class="snip">${esc(plain(e.d,100))}</div></div></button>`}).join('')||'<div class="card mute">Nothing found. Add it as a custom item below.</div>'}
+function vItemPick(c){const sec=c.sections.find(x=>x.id===S.ov.sec);
+ return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Add item"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Add to ${esc(sec?sec.name:'your gear')}</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
+ <input class="in" id="iq" data-ui="iq" placeholder="Search items, weapons, armor…" value="${esc(S.iq||'')}" autocomplete="off" aria-label="Search the library">
+ <div class="kinds" style="flex-wrap:wrap">${IPCATS.map(([k,l])=>`<button class="pick sm" data-a="ipCat" data-v="${k}" aria-pressed="${(S.ov.cat||'')===k}">${l}</button>`).join('')}</div>
+ <div id="iqlist" style="display:flex;flex-direction:column;gap:6px;max-height:48vh;overflow:auto">${itemPickRows(c)}</div>
+ <button class="btn line" data-a="itemCustom">Can't find it? Add a custom item</button></div></div>`}
 function vImport(){
  return `<div class="list"><div class="row"><button class="btn line sm" data-a="toList" aria-label="Back">${ICON.back}</button><h1 class="serif" style="font-size:26px">Import characters</h1></div>
  <div class="card"><div class="mute" style="font-size:14px">Paste a Pathbuilder export or a Path-Doer export, or choose the file.</div><div class="lab">From Pathbuilder</div><ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px"><li>In Pathbuilder 2e, open your character's menu and choose <b>Export</b>, then <b>Export JSON</b>.</li><li>Open the link it gives you. You'll see a page of text.</li><li>Copy all of it and paste it below, or save it as a file and choose the file.</li></ol></div>
@@ -1016,7 +1037,7 @@ function vLibCard(c,e){
   if(e.fx){const ts=fxTiers(e);const rk=S.libRank[e.i]??Math.max(e.l||1,ts[0]);if(ts.length>1)acts+=`<div class="kinds">${ts.map(t=>{const at=Math.max(t,e.l||1);return `<button class="pick sm" data-a="libRank" data-id="${e.i}" data-v="${at}" aria-pressed="${rk>=at&&(ts.filter(x=>x>t).every(x=>rk<x))}">Rank ${at}+ (${fxAt(e,at).map(m=>sg(m.amt)).join('/')})</button>`}).join('')}</div>`;
    acts+=`<button class="btn" style="border:1px solid #2F4A63;background:#17222E;color:var(--blue)" data-a="libFx" data-id="${e.i}">Apply effect to ${esc(c.name.split(' ')[0])}</button>`}}
  if(e.k==='feat'||e.k==='feature'){const has=c.feats.find(x=>x.lib===e.i||norm(x.name)===e._n);acts+=has?`<button class="btn line" disabled>In your feats</button>`:`<button class="btn gold" data-a="libAddFeat" data-id="${e.i}">Add to my feats</button>`}
- if(e.k==='item')acts+=`<button class="btn gold" data-a="libAddItem" data-id="${e.i}">Add to my gear</button>`;
+ if(e.k==='item')acts+=(e.w?`<button class="btn gold" data-a="libAddStrike" data-id="${e.i}">Add as Strike</button><button class="btn line" data-a="libAddItem" data-id="${e.i}">Add to my gear only</button>`:`<button class="btn gold" data-a="libAddItem" data-id="${e.i}">Add to my gear</button>`);
  if(e.k==='condition'&&CONDS[e.n.toLowerCase()])acts+=`<button class="btn gold" data-a="applyCond" data-k="${esc(e.n.toLowerCase())}">Apply to ${esc(c.name.split(' ')[0])}</button>`;
  const meta=(e.m||[]).map(([k,v])=>`<div class="mk">${esc(k)}</div><div>${esc(v)}</div>`).join('');
  return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="${esc(e.n)}">
@@ -1072,6 +1093,7 @@ function vOverlay(c){
  if(S.ov&&S.ov.spick)return vSpellPick(c);
  if(S.ov==='export'){const txt=exportText();return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Export"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Export all characters</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div><div class="mute" style="font-size:14px">Keep this as a backup, or import it in another Path-Doer (for example your own server).</div><textarea class="in" id="expText" rows="8" readonly>${esc(txt)}</textarea><div class="row"><button class="btn gold" style="flex:1" data-a="copyExport">Copy</button>${SRV?`${window.PD_SERVER?`<a class="btn line" style="flex:1;text-decoration:none" download="path-doer-characters.json" href="data:application/json;charset=utf-8,${encodeURIComponent(txt)}">Download file</a>`:''}`:''}</div></div></div>`}
  if(S.ov==='bulkInfo'){const b=bulkOf(c);return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="How Bulk works"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">How Bulk works</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div><ul style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px;color:#D5D8DE"><li>You're <b>encumbered</b> above ${b.limit} Bulk (5 + your Strength modifier): clumsy 1 and −10 ft Speed. The app adds this by itself.</li><li>You can't carry more than <b>${b.max} Bulk</b> (10 + Strength).</li><li><b>L</b> means light: 10 light items count as 1 Bulk.</li><li><b>Storage spots</b> change what counts: the first 2 Bulk in a worn backpack don't count, a bag of holding's contents don't count, and things you didn't bring don't count at all. Set them up under "Storage spots and Bulk" at the bottom of the Gear tab.</li></ul></div></div>`}
+ if(S.ov&&S.ov.ipick)return vItemPick(c);
  if(S.ov&&S.ov.item){
   const isNew=S.ov.item==='new';const it=isNew?Object.assign({name:'',qty:1,bulk:'L',sec:S.ov.sec||S.lastSec||c.sections[0].id,store:S.lastStore||'pack',note:'',fav:false},S.ov.pre||{}):c.items.find(i=>i.id===S.ov.item);if(!it)return '';
   return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Item"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">${isNew?'Add item':esc(it.name)}</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
@@ -1080,7 +1102,7 @@ function vOverlay(c){
   <div class="grid2"><label class="fld"><span>Section (your own grouping)</span><select class="in" id="itSec">${c.sections.map(x=>`<option value="${esc(x.id)}" ${x.id===it.sec?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label><label class="fld"><span>…or a new section</span><input class="in" id="itNewSec" placeholder="e.g. Potions"></label></div>
   <label class="fld"><span>Storage spot (for Bulk)</span><select class="in" id="itStore">${c.stores.map(x=>`<option value="${esc(x.id)}" ${x.id===it.store?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
   <label class="fld"><span>Note</span><textarea class="in" id="itNote" rows="2">${esc(it.note||'')}</textarea></label>${it.lib&&LIB.byId[it.lib]?`<button class="btn line sm" data-a="libOpen" data-id="${it.lib}">Read the rules text</button>`:''}
-  <label class="row" style="gap:10px;min-height:44px"><input type="checkbox" id="itFav" ${it.fav?'checked':''} style="width:22px;height:22px"> <span>★ Favourite (top of the Gear tab)</span></label><label class="row" style="gap:10px;min-height:44px"><input type="checkbox" id="itPin" ${it.pin?'checked':''} style="width:22px;height:22px"> <span>Pin to Play screen</span></label>
+  ${isNew&&it.lib&&LIB.byId[it.lib]&&LIB.byId[it.lib].w?`<label class="row" style="gap:10px;min-height:44px"><input type="checkbox" id="itStrike" checked style="width:22px;height:22px"> <span>Also add as a Strike (Play screen)</span></label>`:''}<label class="row" style="gap:10px;min-height:44px"><input type="checkbox" id="itFav" ${it.fav?'checked':''} style="width:22px;height:22px"> <span>★ Favourite (top of the Gear tab)</span></label><label class="row" style="gap:10px;min-height:44px"><input type="checkbox" id="itPin" ${it.pin?'checked':''} style="width:22px;height:22px"> <span>Pin to Play screen</span></label>
   <div class="row"><button class="btn line" style="flex:1" data-a="closeOv">Cancel</button><button class="btn gold" style="flex:1" data-a="itemSave">Save</button></div>
   ${isNew?'':S.ov.del?`<div class="row"><span style="flex:1">Delete ${esc(it.name)}?</span><button class="btn line sm" data-a="itemDelNo">Keep</button><button class="btn sm" style="background:#5A2E2C;color:#fff" data-a="itemDelYes">Delete</button></div>`:`<button class="btn line" style="color:var(--red)" data-a="itemDel">Delete item</button>`}</div></div>`;
  }
@@ -1412,7 +1434,7 @@ function buildChar(d){
  const g=cr.gear,ar=cE(g.armor),sh=cE(g.shield);
  if(ar&&ar.ar){c.armor={name:ar.n,cat:ar.ar.cat,ac:ar.ar.ac,dexCap:ar.ar.dex??99,pot:0,res:0,check:ar.ar.check,spd:ar.ar.spd,str:ar.ar.str};c.items.push({id:uid(),name:ar.n,qty:1,bulk:ar.b||'',sec:'aw',store:'worn',lib:ar.i})}
  if(sh&&sh.sh){c.shield={on:true,name:sh.n,ac:sh.sh[0],hard:sh.sh[1],max:sh.sh[2],bt:sh.sh[3],hp:sh.sh[2]};c.items.push({id:uid(),name:sh.n,qty:1,bulk:sh.b||'',sec:'aw',store:'held',lib:sh.i})}
- for(const id of g.weapons){const e=cE(id);if(!e)continue;c.weapons.push(libWeapon(e));c.items.push({id:uid(),name:e.n,qty:1,bulk:e.b||'',sec:'aw',store:'held',lib:e.i})}
+ for(const id of g.weapons){const e=cE(id);if(!e)continue;c.weapons.push(libWeapon(e));c.items.push({id:uid(),name:e.n,qty:1,bulk:e.b||'',sec:'aw',store:'held',lib:e.i})}fistLast(c);
  if(g.pack){const p=LIB.all.find(e=>e.k==='item'&&e.n==="Adventurer's Pack");if(p)c.items.push({id:uid(),name:p.n,qty:1,bulk:p.b||'',sec:'gear',store:'pack',lib:p.i,note:'Backpack, bedroll, chalk, flint and steel, rope, rations, soap, torches, waterskin'})}
  const left=1500-crGearCp(cr);const L=Math.max(0,left);c.money={pp:0,gp:Math.floor(L/100),sp:Math.floor(L%100/10),cp:L%10};
  c.items.forEach(it=>{it.note=it.note||'';it.fav=false;it.pin=false});
@@ -1780,11 +1802,17 @@ const A={
  fold(e){const c=cur(),id=e.dataset.id;c.ui.fold[id]=!c.ui.fold[id];save(c)},
  gearFold(){const c=cur();c.ui.gearOpen=!c.ui.gearOpen;save(c)},
  itemOpen(e){S.ov={item:e.dataset.id}},
- itemNew(e){S.ov={item:'new',sec:e.dataset.sec}},
+ itemNew(e){S.iq='';S.ov={ipick:1,sec:e.dataset.sec,cat:''};loadLib()},
+ itemCustom(){S.ov={item:'new',sec:S.ov.sec}},
+ ipCat(e){S.ov.cat=e.dataset.v},
+ ipPick(e){const x=LIB.byId[e.dataset.id];if(!x)return;S.ov={item:'new',sec:S.ov.sec,pre:{name:x.n,bulk:x.b||'',lib:x.i,note:''}}},
+ libAddStrike(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x||!x.w)return;c.weapons.push(libWeapon(x));fistLast(c);
+  const sec=(c.sections.find(z=>z.id==='aw')||c.sections[0]||{}).id,store=(c.stores.find(z=>z.id==='held')||c.stores[0]||{}).id;
+  c.items.push({id:uid(),name:x.n,qty:1,bulk:x.b||'',sec,store,note:'',fav:false,lib:x.i});save(c);toast(x.n+' added to Strikes and gear')},
  itemSave(){const c=cur(),n=$('#itName').value.trim();if(!n)return toast('Give the item a name');
   let sec=$('#itSec').value;const ns=$('#itNewSec').value.trim();if(ns){const ex=c.sections.find(x=>x.name.toLowerCase()===ns.toLowerCase());if(ex)sec=ex.id;else{sec=uid();c.sections.push({id:sec,name:ns})}}
   const data={name:n,qty:Math.max(0,num($('#itQty').value,1)),bulk:$('#itBulk').value.trim(),sec,store:$('#itStore').value,note:$('#itNote').value.trim(),fav:$('#itFav').checked,pin:$('#itPin').checked};if(S.ov.item==='new'&&S.ov.pre&&S.ov.pre.lib)data.lib=S.ov.pre.lib;
-  if(S.ov.item==='new'){c.items.push({id:uid(),...data});toast('Added '+n)}else{const it=c.items.find(i=>i.id===S.ov.item);if(it)Object.assign(it,data)}
+  if(S.ov.item==='new'){c.items.push({id:uid(),...data});const st=$('#itStrike'),le=data.lib&&LIB.byId[data.lib];if(st&&st.checked&&le&&le.w){c.weapons.push(libWeapon(le));fistLast(c);toast('Added '+n+' to gear and Strikes')}else toast('Added '+n)}else{const it=c.items.find(i=>i.id===S.ov.item);if(it)Object.assign(it,data)}
   S.lastSec=sec;S.lastStore=data.store;c.ui.fold[sec]=false;S.ov=null;save(c)},
  itemDel(){S.ov.del=true},itemDelNo(){S.ov.del=false},
  itemDelYes(){const c=cur();c.items=c.items.filter(i=>i.id!==S.ov.item);S.ov=null;save(c);toast('Item deleted')},
@@ -1843,7 +1871,8 @@ document.addEventListener('input',e=>{
  if(t.dataset.ui==='pq'){S.pq=t.value;const c=cur(),l=$('#pqlist'),X=c&&pickCtx(c);if(l&&X)l.innerHTML=pickRows(X.base,featCands(X.base,S.ov.pick,X.to,S.pq),S.ov.pick)}
  if(t.dataset.ui==='crq'){S.crq=t.value;const c=cur(),l=$('#crlist');if(l&&c&&c.cr)l.innerHTML=crListRows(c)}
  if(t.dataset.ui==='gq'){S.gq=t.value;const c=cur(),l=$('#gqlist');if(l&&c&&c.cr)l.innerHTML=gearRows(c)}
- if(t.dataset.ui==='sq'){S.sq=t.value;const c=cur(),l=$('#sqlist');if(l&&c&&(c.cr||c.lvl||(S.ov&&['grant','prep'].includes(S.ov.ctx))))l.innerHTML=spellRows(c)}
+ if(t.dataset.ui==='iq'){S.iq=t.value;const c=cur(),l=$('#iqlist');if(l&&c)l.innerHTML=itemPickRows(c);return}
+  if(t.dataset.ui==='sq'){S.sq=t.value;const c=cur(),l=$('#sqlist');if(l&&c&&(c.cr||c.lvl||(S.ov&&['grant','prep'].includes(S.ov.ctx))))l.innerHTML=spellRows(c)}
  if(t.dataset.ui==='crName'){const c=cur();if(c&&c.cr){c.cr.name=t.value;save(c)}}
  if(t.dataset.ui==='lmin'||t.dataset.ui==='lmax'){S.lf[t.dataset.ui]=t.value.trim();saveLF();const l=$('#rlist');if(l)l.innerHTML=libResults(cur())}
  if(t.dataset.ui==='ovq'){S.ovq=t.value;const q=S.ovq.trim().toLowerCase();$('#ovlist').innerHTML=ovList(Object.keys(CONDS).filter(k=>!q||k.includes(q)))}
