@@ -1,0 +1,67 @@
+"""Exemplar: ikons, Shift Immanence (free at initiative, then 1 action), immanence in the numbers, transcendence, imbued ikon feats."""
+import os, sys, re
+HERE = os.path.dirname(os.path.abspath(__file__))
+APP_URL = os.environ.get("APP_URL", "http://localhost:8765/index.html")
+OUT = os.environ.get("OUT_DIR", "/tmp")
+LAUNCH = {"executable_path": os.environ["CHROME"]} if os.environ.get("CHROME") else {}
+from playwright.sync_api import sync_playwright
+src = open(os.path.join(HERE, 'test_app.py')).read()
+FAKE = src.split('FAKE = r"""')[1].split('"""')[0]
+errors = []
+def ok(c, m):
+    print(("PASS " if c else "FAIL ") + m)
+    if not c: errors.append(m)
+def main(pg): return pg.inner_text(".main")
+def spark(pg): return pg.inner_text("section:has(.ikon), section:has-text('Divine spark') >> nth=0")
+def first_attack(pg, w):
+    return int(pg.inner_text(f"section:has-text('Strikes') >> text={w} >> xpath=.. >> xpath=following-sibling::*[1]").split()[0].replace('+','').replace('−','-'))
+def used(pg): return pg.locator("[data-a=act][aria-pressed=true]").count()
+with sync_playwright() as p:
+    b = p.chromium.launch(**LAUNCH)
+    ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2); ctx.add_init_script(FAKE)
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append("JS: " + str(e)))
+    pg.goto(APP_URL); pg.wait_for_timeout(600)
+    pg.click("[data-a=new]"); pg.click("[data-a=newQuick]"); pg.wait_for_timeout(200)
+    pg.fill("input[data-d=name]", "Aurelia"); pg.fill("input[data-d=cls]", "Exemplar"); pg.locator("[data-a=saveEdit]").first.click(); pg.wait_for_timeout(300)
+    # a longsword as a Strike
+    pg.click("nav >> text=Rules"); pg.wait_for_timeout(150); pg.fill("#rq", "longsword"); pg.wait_for_timeout(250)
+    pg.click(".lrow:has(b:text-is('Longsword')) >> nth=0"); pg.wait_for_timeout(200); pg.click("#sheet [data-a=libAddStrike]"); pg.click("#sheet [data-a=closeOv] >> nth=-1")
+    pg.click("nav >> text=Play"); pg.wait_for_timeout(1200)
+    m = main(pg)
+    ok("DIVINE SPARK" in m.upper() and "In you" in m and "Choose your three ikons" in m, "Exemplar: Divine spark section, spark in you, choose ikons")
+    pg.click("[data-a=ikonPick]"); pg.wait_for_timeout(300)
+    for n in ["Gleaming Blade", "Victor's Wreath", "Thousand-League Sandals"]:
+        pg.click(f"#sheet .lrow:has(b:text-is(\"{n}\"))"); pg.wait_for_timeout(200)
+    ok(pg.locator("#sheet .ovb").count() == 0 and pg.locator(".ikon").count() == 3, "three ikons added, picker closed")
+    pg.click("[data-a=ikonWeapon][data-w='Longsword']"); pg.wait_for_timeout(150)
+    dmg0 = pg.inner_text("section:has-text('Strikes') >> nth=-1")
+    before = re.search(r"Longsword\s+(\S+ \S+)", main(pg))
+    pg.click(".ikon:has-text('Gleaming Blade') [data-a=sparkShift]"); pg.wait_for_timeout(200)
+    m = main(pg)
+    ok("In Gleaming Blade" in m and used(pg) == 0, "first shift is free (rolling initiative)")
+    ok(re.search(r"1d8\S* slashing \+ 2 spirit", m) is not None, "Longsword damage gets + 2 spirit")
+    ok("WHILE THE SPARK IS HERE" in m.upper() and "Flowing Spirit Strike" in m, "immanence and the transcendence action shown")
+    a1 = int(re.search(r"Longsword[^\n]*\n[^\n]*\n([+−-]\d+)", m).group(1).replace('−','-'))
+    pg.click(".ikon:has-text(\"Victor's Wreath\") [data-a=sparkShift]"); pg.wait_for_timeout(200)
+    m = main(pg)
+    a2 = int(re.search(r"Longsword[^\n]*\n[^\n]*\n([+−-]\d+)", m).group(1).replace('−','-'))
+    ok("In Victor's Wreath" in m and used(pg) == 1 and a2 == a1 + 1 and "+ 2 spirit" not in m, f"second shift costs 1 action; +1 to attacks ({a1} → {a2}); spirit damage gone")
+    pg.wait_for_timeout(2600); pg.locator(".ikon.on").evaluate("e=>e.scrollIntoView({block:'start'})"); pg.evaluate("window.scrollBy(0,-40)"); pg.wait_for_timeout(200)
+    pg.screenshot(path=OUT + "/exemplar.png")
+    pg.click(".ikon.on [data-a=transcend]"); pg.wait_for_timeout(200)
+    m = main(pg)
+    ok("In you" in m and used(pg) >= 2, "transcendence spends its actions and returns the spark to you")
+    pg.click("[data-a=next]"); pg.wait_for_timeout(200)
+    pg.click(".ikon:has-text('Thousand-League Sandals') [data-a=sparkShift]"); pg.wait_for_timeout(200)
+    ok("Speed 35" in pg.inner_text(".top"), "sandals: +10 Speed in the header")
+    # an imbued ikon feat
+    pg.click("nav >> text=Rules"); pg.wait_for_timeout(150); pg.fill("#rq", "hurl at the horizon"); pg.wait_for_timeout(250)
+    pg.click(".lrow:has(b:text-is('Hurl at the Horizon')) >> nth=0"); pg.wait_for_timeout(200); pg.click("#sheet [data-a=libAddFeat]"); pg.click("#sheet [data-a=closeOv] >> nth=-1")
+    pg.click("nav >> text=Play"); pg.wait_for_timeout(300)
+    ok("which ikon is it imbued into?" in main(pg), "imbued feat asks for its ikon")
+    pg.click("[data-a=ikonInto]:has-text('Gleaming Blade')"); pg.wait_for_timeout(200)
+    ok("Imbued: Hurl at the Horizon" in main(pg), "imbued feat shown on its ikon")
+    pg.reload(); pg.wait_for_timeout(800); pg.click("text=Aurelia"); pg.wait_for_timeout(800)
+    ok("In Thousand-League Sandals" in main(pg), "spark position kept after reload")
+    b.close()
+print("ERRORS:", errors); sys.exit(1 if errors else 0)
