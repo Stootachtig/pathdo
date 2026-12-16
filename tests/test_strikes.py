@@ -46,7 +46,12 @@ with sync_playwright() as p:
     pg.wait_for_timeout(2600); pg.screenshot(path=OUT + "/itemwin.png")
     pg.click("[data-a=itQtyStep][data-v='1']"); pg.wait_for_timeout(100)
     ok(pg.input_value("#itQty") == "2", "+ raises how many")
-    pg.click(".itmore summary"); pg.wait_for_timeout(150)
+    h0 = pg.locator("#sheet .itrules").bounding_box()["height"]
+    pg.click(".itmore summary"); pg.wait_for_timeout(500)
+    h1 = pg.locator("#sheet .itrules").bounding_box()["height"]
+    ok(abs(h1 - h0) < 2 and h0 > 150, f"opening More settings doesn't squeeze the rules text ({h0:.0f} → {h1:.0f})")
+    ok(pg.evaluate("(()=>{const r=document.querySelector('.itmore').getBoundingClientRect();return r.top>=0&&r.top<300})()"), "the window scrolls to More settings")
+    pg.wait_for_timeout(300); pg.screenshot(path=OUT + "/itemmore.png")
     ok(pg.locator("#itBulk").is_visible() and pg.locator("#itStore").is_visible(), "More settings opens in the same window")
     pg.click("[data-a=itemSave]"); pg.wait_for_timeout(200)
     ok("\n2\n" in pg.inner_text(".irow:has-text('Longsword') >> nth=0") + "\n", "saved: 2 longswords")
