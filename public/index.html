@@ -77,6 +77,7 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}
 .chip.ammo{background:var(--card2);border:1px solid var(--line);color:inherit;font-size:13px;padding:6px 10px;min-height:34px}
 .remind{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;border:1px solid var(--gold);background:var(--gold-bg)}
 .mitem{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:14px;border:1px solid var(--line);background:var(--card2)}
+.mitem.gone{opacity:.6}
 .sprow{display:flex;gap:8px;align-items:center;padding-top:6px;border-top:1px solid var(--line)}
 .tag.warn{color:var(--gold);background:var(--gold-bg)}
 .itrules{max-height:36vh;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;background:var(--card2)}
@@ -870,6 +871,8 @@ function vRest(c){const s=stats(c),hp=c.hp??s.maxHP,gain=Math.max(1,c.attrs.con)
  if(c.focus.max)ch.push('Focus points back to '+c.focus.max);
  if(cn('fatigued'))ch.push('Fatigued ends');if(cn('drained'))ch.push('Drained goes down by 1');if(cn('doomed'))ch.push('Doomed goes down by 1');
  if(c.effects.some(e=>e.until!=='manual')||(c.sustain||[]).length)ch.push('Spell effects and sustained spells end');
+ const sr=LIB.ready&&staffRefill(c,false);if(sr)ch.push(sr.it.name+' refills: '+plural(sr.n,'charge')+(sr.gave.length?' (gives up '+sr.gave.join(' and ')+' again)':''));
+ if(LIB.ready&&c.items.some(i=>(i.used||i.oc)&&magicKind(i)==='wand'))ch.push('Wands can be used again');
  return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Rest"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Rest for the night</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
  <div class="mute" style="font-size:14px">8 hours of rest and your daily preparations.</div>
  <div style="display:flex;flex-direction:column;gap:4px">${ch.map(x=>`<div style="font-size:15px">• ${esc(x)}</div>`).join('')}</div>
@@ -1147,8 +1150,15 @@ function itemSpell(it){if(it.spell&&it.spell.name)return {...it.spell,rank:itemR
  const m=/Supply a casting of (?:_)?([A-Z][^.,_]*?)(?:_)?(?: at| of the|\.|,)/.exec(e.d||'')||/You (?:Cast|cast) (?:_)?([A-Z][^.,_]*?)(?:_)?(?:\.|,| at| but| on)/.exec(e.d||'');
  const s=m&&libFind(m[1].trim(),['spell']);return s?{name:s.n,lib:s.i,rank:itemRank(it)}:null}
 function itemSpellAt(it,k){const kind=magicKind(it);if(kind==='staff')return staffSpells(it)[k]||null;return itemSpell(it)}
-function magicItems(c){return c.items.filter(it=>num(it.qty,1)>0&&magicKind(it))}
+function magicItems(c){return c.items.filter(it=>{const k=magicKind(it);return k&&(num(it.qty,1)>0||k==='scroll')})}
 function staffTop(c){if(!c.spell.on)return 0;const R=isPrepared(c)?slotRanks(c):Object.keys(c.spell.slots).map(Number).filter(r=>r>0&&c.spell.slots[r].max>0);return R.length?Math.max(...R):0}
+const staffBase=(c,it)=>it.makeshift?0:staffTop(c);   // a makeshift staff only gets charges from spells you give up
+const staffLim=c=>thesisOf(c)==='Staff Nexus'?(c.level>=16?3:c.level>=8?2:1):1;
+/* at Rest: the staff you prepared last refills by itself, giving up the same prepared spells as last time */
+function staffRefill(c,apply){const it=c.items.find(i=>i.daily&&magicKind(i)==='staff'&&num(i.qty,1)>0);if(!it)return null;const P=prepOf(c),seen=new Set();let n=staffBase(c,it);const gave=[];
+ for(const g of it.daily.exp||[]){const L=P[g.rank]||[],ix=L.findIndex((x,j)=>x.name===g.name&&!seen.has(g.rank+':'+j));if(ix<0)continue;seen.add(g.rank+':'+ix);n+=g.rank;gave.push(g.name);if(apply)L[ix].cast=1}
+ if(apply){for(const o of c.items)if(o.charges)o.charges=null;it.charges=n?{cur:n,max:n}:null;for(const g of it.daily.exp||[])syncPrepUsed(c,g.rank)}
+ return {it,n,gave}}
 const spontaneous=c=>!!(c.spell.on&&!isPrepared(c)&&Object.keys(c.spell.slots).length);
 function vMagic(c){const L=magicItems(c),nexus=thesisOf(c)==='Staff Nexus'&&!c.items.some(i=>i.makeshift);if(!LIB.ready||(!L.length&&!nexus))return '';
  const open=c.ui.magicOpen!==false;
@@ -1158,12 +1168,14 @@ function vMagic(c){const L=magicItems(c),nexus=thesisOf(c)==='Staff Nexus'&&!c.i
  for(const it of L){const k=magicKind(it),e=it.lib&&LIB.byId[it.lib],title=`<button style="text-align:left;min-width:0;flex:1;padding:0" data-a="${e?'libOpen':'itemOpen'}" data-id="${e?e.i:esc(it.id)}"><b>${esc(it.name)}</b></button>`;
   if(k==='staff'){const ch=it.charges,sp=staffSpells(it);let dots='';if(ch)for(let i=0;i<ch.max;i++)dots+=`<span class="bd ${i<ch.cur?'on':''}"></span>`;
    h+=`<div class="mitem"><div class="row" style="gap:8px;align-items:center">${title}${ch?`<span style="font-size:13px;white-space:nowrap">${ch.cur} of ${ch.max} charges</span>`:''}</div>`;
-   h+=ch?`<div class="row" style="gap:4px;flex-wrap:wrap;align-items:center">${dots}<button class="mute" style="margin-left:auto;font-size:12px" data-a="staffPrep" data-id="${esc(it.id)}">Prepare again</button></div>`:`<div class="row" style="justify-content:space-between;gap:8px;align-items:center"><span class="mute" style="font-size:13px">Not prepared today</span><button class="btn gold sm" data-a="staffPrep" data-id="${esc(it.id)}">Prepare staff</button></div>`;
+   h+=ch?`<div class="row" style="gap:4px;flex-wrap:wrap;align-items:center">${dots}<span class="mute" style="margin-left:auto;font-size:12px">Refills when you rest ·</span><button class="mute" style="font-size:12px;text-decoration:underline" data-a="staffPrep" data-id="${esc(it.id)}">Change</button></div>`:`<div class="row" style="justify-content:space-between;gap:8px;align-items:center"><span class="mute" style="font-size:13px">Not prepared today</span><button class="btn gold sm" data-a="staffPrep" data-id="${esc(it.id)}">Prepare staff</button></div>`;
    sp.forEach((x,ix)=>{const cost=x.rank;h+=`<div class="sprow"><div style="flex:1;min-width:0"><b style="font-size:14px">${esc(x.name)}</b> <span class="mute" style="font-size:12px">${x.rank?'rank '+x.rank+' · '+plural(cost,'charge'):'cantrip · free'}</span></div><button class="btn ${!x.rank||(ch&&ch.cur>=cost)?'gold':'line'} sm" data-a="castItem" data-id="${esc(it.id)}" data-k="${ix}">Cast</button></div>`});
    if(it.makeshift&&sp.length<2)h+=`<button class="btn line sm" style="align-self:flex-start" data-a="itemSpellOpen" data-id="${esc(it.id)}">Choose its spells</button>`;
    h+='</div>'}
   else{const sp=itemSpell(it),R=itemRank(it),wand=k==='wand';
    const tag=wand?(it.broken?'<span class="tag warn">Broken</span>':it.oc?'<span class="tag warn">Overcharged today</span>':it.used?'<span class="tag">Used today</span>':''):(num(it.qty,1)>1?`<span class="tag">×${num(it.qty,1)}</span>`:'');
+   const gone=!wand&&num(it.qty,1)<1;
+   if(gone){h+=`<div class="mitem gone"><div class="row" style="gap:8px;align-items:center"><b style="flex:1;min-width:0;text-decoration:line-through">${esc(it.name)}</b><span class="tag">Used up</span><button class="btn line sm" data-a="scrollRm" data-id="${esc(it.id)}">Remove</button></div></div>`;continue}
    h+=`<div class="mitem"><div class="row" style="gap:8px;align-items:center">${title}${tag}</div><div class="sprow"><div style="flex:1;min-width:0">${sp?`<b style="font-size:14px">${esc(sp.name)}</b> <span class="mute" style="font-size:12px">rank ${R}${wand?' · once per day':' · used up when cast'}</span>`:`<span class="mute" style="font-size:13px">Which rank ${R} spell is in it?</span>`}</div>${sp?(wand&&it.broken?`<button class="btn line sm" data-a="wandFix" data-id="${esc(it.id)}">Repaired</button>`:`<button class="btn ${wand&&it.used?'line':'gold'} sm" data-a="castItem" data-id="${esc(it.id)}" data-k="0">Cast</button>`):`<button class="btn line sm" data-a="itemSpellOpen" data-id="${esc(it.id)}">Choose spell</button>`}</div></div>`}}
  if(nexus)h+=`<button class="btn dash sm" data-a="makeStaff">+ Makeshift staff (Staff Nexus)</button>`;
  return h+`<button class="mute" style="align-self:flex-start;font-size:13px" data-a="magicRules">How staves, wands and scrolls work</button></div></section>`}
@@ -1176,13 +1188,13 @@ function itemCastOpts(c,t){const id=t.item,it0=c.items.find(i=>i.id===id);if(!it
   {label:'Overcharge',rank:R,off:!it0.used||!!it0.broken||!!it0.oc,why:it0.broken?'The wand is broken':it0.oc?'Already overcharged today: another try destroys it':'Use today\'s casting first',use(c){I(c).oc=1;S.after={wandCheck:id}}}];
  if(k==='scroll')return [{label:'Use the scroll ('+num(it0.qty,1)+' left)',rank:R,off:num(it0.qty,1)<1,why:'None left',use(c){const x=I(c);x.qty=num(x.qty,1)-1}}];
  return []}
-function vStaffPrep(c){const it=c.items.find(i=>i.id===S.ov.staffPrep);if(!it)return '';const top=staffTop(c),lim=thesisOf(c)==='Staff Nexus'&&c.level>=8?2:1,P=prepOf(c),sel=S.ov.exp||[];
+function vStaffPrep(c){const it=c.items.find(i=>i.id===S.ov.staffPrep);if(!it)return '';const top=staffBase(c,it),lim=staffLim(c),P=prepOf(c),sel=S.ov.exp||[];
  const L=[];if(isPrepared(c))for(const r of Object.keys(P).map(Number).filter(r=>r>0))(P[r]||[]).forEach((x,ix)=>{if(!x.cast)L.push([r,ix,x])});
  const extra=sel.reduce((a,k)=>a+num(k.split(':')[0]),0),total=top+extra;
  return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Prepare ${esc(it.name)}"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Prepare ${esc(it.name)}</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
- <div class="mute" style="font-size:13px">One staff a day. Its charges last until your next daily preparations.</div>
- <div style="font-size:15px">From your highest spell rank: <b>${plural(top,'charge')}</b></div>
- ${L.length?`<span class="lab">Also give up ${lim>1?'up to 2 prepared spells':'a prepared spell'} for charges equal to its rank</span>${L.map(([r,ix,x])=>{const key=r+':'+ix,on=sel.includes(key);return `<button class="item" style="text-align:left;${on?'border:1px solid var(--gold)':''}" data-a="staffExp" data-v="${key}" aria-pressed="${on}"><div style="flex:1"><b>${esc(x.name)}</b> <span class="mute" style="font-size:12px">rank ${r} · +${plural(r,'charge')}</span></div>${on?'<span style="color:var(--gold)">✓</span>':''}</button>`}).join('')}`:''}
+ <div class="mute" style="font-size:13px">One staff a day. When you rest it refills the same way by itself; you only come here to change it.</div>
+ ${it.makeshift?'<div style="font-size:15px">A makeshift staff only gets charges from spells you give up.</div>':`<div style="font-size:15px">From your highest spell rank: <b>${plural(top,'charge')}</b></div>`}
+ ${L.length?`<span class="lab">${it.makeshift?'Give up':'Also give up'} ${lim>1?'up to '+lim+' prepared spells':'a prepared spell'} for charges equal to its rank</span>${L.map(([r,ix,x])=>{const key=r+':'+ix,on=sel.includes(key);return `<button class="item" style="text-align:left;${on?'border:1px solid var(--gold)':''}" data-a="staffExp" data-v="${key}" aria-pressed="${on}"><div style="flex:1"><b>${esc(x.name)}</b> <span class="mute" style="font-size:12px">rank ${r} · +${plural(r,'charge')}</span></div>${on?'<span style="color:var(--gold)">✓</span>':''}</button>`}).join('')}`:''}
  <button class="btn gold" data-a="staffGo" ${total?'':'disabled'}>Prepare with ${plural(total,'charge')}</button></div></div>`}
 function vItemSpell(c){const it=c.items.find(i=>i.id===S.ov.ispell);if(!it)return '';const q=norm(S.isq||'');
  const head=`<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Choose a spell"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">${it.makeshift?'Spells in your staff':'Spell in '+esc(it.name)}</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>`;
@@ -1253,7 +1265,7 @@ function vPlay(c,s){
 const chev=open=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;transform:rotate(${open?90:0}deg)"><path d="m9 6 6 6-6 6"/></svg>`;
 const storeName=(c,id)=>(c.stores.find(x=>x.id===id)||{name:'?'}).name;
 const secName=(c,id)=>(c.sections.find(x=>x.id===id)||{name:'?'}).name;
-function gearRow(c,it){const q=num(it.qty,1);return `<div class="irow"><button style="flex:1;text-align:left;min-height:44px;padding:6px 0" data-a="itemOpen" data-id="${esc(it.id)}"><div style="font-weight:600;${q?'':'color:var(--mute)'}">${it.fav?'<span style="color:var(--gold)">★</span> ':''}${esc(it.name)}</div>${it.note?`<div style="font-size:13px;color:#D5D8DE;line-height:1.4;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(it.note.split('\n')[0])}</div>`:''}<div class="mute" style="font-size:11px;margin-top:2px">${esc(storeName(c,it.store))}${it.bulk?' · '+esc(it.bulk)+' Bulk'+(q>1?' each':''):''}</div></button><button class="pin" data-a="itPin" data-id="${esc(it.id)}" aria-pressed="${!!it.pin}" aria-label="${it.pin?'Unpin from':'Pin to'} Play screen: ${esc(it.name)}">${ICON.pin}</button><div class="qty"><button data-a="itDn" data-id="${esc(it.id)}" aria-label="One less ${esc(it.name)}">−</button><b style="min-width:24px;text-align:center">${q}</b><button data-a="itUp" data-id="${esc(it.id)}" aria-label="One more ${esc(it.name)}">+</button></div></div>`}
+function gearRow(c,it){const q=num(it.qty,1),gone=!q&&magicKind(it)==='scroll';return `<div class="irow"><button style="flex:1;text-align:left;min-height:44px;padding:6px 0" data-a="itemOpen" data-id="${esc(it.id)}"><div style="font-weight:600;${q?'':'color:var(--mute)'}${gone?';text-decoration:line-through':''}">${it.fav?'<span style="color:var(--gold)">★</span> ':''}${esc(it.name)}</div>${it.note?`<div style="font-size:13px;color:#D5D8DE;line-height:1.4;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(it.note.split('\n')[0])}</div>`:''}<div class="mute" style="font-size:11px;margin-top:2px">${esc(storeName(c,it.store))}${it.bulk?' · '+esc(it.bulk)+' Bulk'+(q>1?' each':''):''}</div></button><button class="pin" data-a="itPin" data-id="${esc(it.id)}" aria-pressed="${!!it.pin}" aria-label="${it.pin?'Unpin from':'Pin to'} Play screen: ${esc(it.name)}">${ICON.pin}</button><div class="qty"><button data-a="itDn" data-id="${esc(it.id)}" aria-label="One less ${esc(it.name)}">−</button><b style="min-width:24px;text-align:center">${q}</b><button data-a="itUp" data-id="${esc(it.id)}" aria-label="One more ${esc(it.name)}">+</button></div></div>`}
 function favGearRow(c,it,clamp){const q=num(it.qty,1);return `<div class="irow" style="align-items:center"><button style="flex:1;text-align:left;min-height:44px;padding:6px 0" data-a="itemOpen" data-id="${esc(it.id)}"><div style="font-weight:600">${esc(it.name)}</div>${it.note?`<div class="${clamp?'clamp2':''}" style="font-size:13px;color:#D5D8DE;line-height:1.4;margin-top:2px;white-space:pre-line">${esc(it.note)}</div>`:`<div class="mute" style="font-size:11px">${esc(secName(c,it.sec))} · ${esc(storeName(c,it.store))}</div>`}</button><span style="font-size:13px;font-weight:600;color:${q?'var(--ink)':'var(--red)'};white-space:nowrap">${q} left</span><button class="btn line sm" data-a="itUse" data-id="${esc(it.id)}" ${q?'':'disabled'}>Use</button></div>`}
 function favLabel(f){if(f.t==='c')return cap(f.k);if(f.t==='p'){const p=PRESETS[f.key];if(!p)return '?';return p.name+(p.lv&&f.v>1?' +'+f.v:'')}return f.e?f.e.name:'?'}
 function resBox(label,key,cur,max){let d='';for(let i=0;i<max;i++)d+=`<button class="dot ${i<cur?'on':''}" data-a="res" data-k="${key}" data-i="${i}" aria-label="${label} ${i+1}"></button>`;return `<div class="card" style="padding:12px;gap:8px"><span class="lab">${label}</span><div class="dots">${d}</div><span class="mute" style="font-size:12px">${cur} of ${max} left</span></div>`}
@@ -2114,16 +2126,17 @@ const A={
  magicRules(){const e=LIB.all.find(x=>x.k==='rule'&&x.n==='Staves');if(e)S.ov={lib:e.i}},
  castItem(e){S.ov={cast:{item:e.dataset.id,k:num(e.dataset.k)},sel:null}},
  staffPrep(e){S.ov={staffPrep:e.dataset.id,exp:[]}},
- staffExp(e){const c=cur(),v=e.dataset.v,lim=thesisOf(c)==='Staff Nexus'&&c.level>=8?2:1,s=S.ov.exp||[];S.ov.exp=s.includes(v)?s.filter(x=>x!==v):s.concat(v).slice(-lim)},
- staffGo(){const c=cur(),it=c.items.find(i=>i.id===S.ov.staffPrep);if(!it)return;const P=prepOf(c);let n=staffTop(c);
-  for(const k of S.ov.exp||[]){const [r,ix]=k.split(':').map(Number),x=(P[r]||[])[ix];if(x&&!x.cast){x.cast=1;n+=r;syncPrepUsed(c,r)}}
-  for(const o of c.items)if(o.charges)o.charges=null;it.charges={cur:n,max:n};S.ov=null;save(c);toast(it.name+' prepared with '+plural(n,'charge'))},
+ staffExp(e){const c=cur(),v=e.dataset.v,lim=staffLim(c),s=S.ov.exp||[];S.ov.exp=s.includes(v)?s.filter(x=>x!==v):s.concat(v).slice(-lim)},
+ staffGo(){const c=cur(),it=c.items.find(i=>i.id===S.ov.staffPrep);if(!it)return;const P=prepOf(c),exp=[];let n=staffBase(c,it);
+  for(const k of S.ov.exp||[]){const [r,ix]=k.split(':').map(Number),x=(P[r]||[])[ix];if(x&&!x.cast){x.cast=1;n+=r;exp.push({name:x.name,rank:r});syncPrepUsed(c,r)}}
+  for(const o of c.items){if(o.charges)o.charges=null;if(o.daily)delete o.daily}it.charges={cur:n,max:n};it.daily={exp};S.ov=null;save(c);toast(it.name+' prepared with '+plural(n,'charge'))},
  makeStaff(){const c=cur(),id=uid();c.items.push({id,name:'Makeshift staff',qty:1,bulk:'1',sec:(c.sections.find(s=>s.id==='gear')||c.sections[0]).id,store:(c.stores.find(s=>s.id==='held')||c.stores[0]).id,note:'Staff Nexus',fav:false,makeshift:true,staff:{spells:[]}});save(c);S.ov={ispell:id}},
  itemSpellOpen(e){S.isq='';S.ov={ispell:e.dataset.id}},
  itemSpellSet(e){const c=cur(),it=c.items.find(i=>i.id===S.ov.ispell),x=LIB.byId[e.dataset.id];if(!it||!x)return;const R=itemRank(it),k=magicKind(it);it.spell={name:x.n,lib:x.i};
   if(it.lib&&/^(Magic Wand|Scroll of \d)/.test((LIB.byId[it.lib]||{}).n||''))it.name=(k==='wand'?'Wand of ':'Scroll of ')+x.n+' (rank '+R+')';S.ov=null;save(c);toast(it.name)},
  staffSpellTog(e){const c=cur(),it=c.items.find(i=>i.id===S.ov.ispell);if(!it||!it.staff)return;const n=e.dataset.n,sp=c.spell.list.find(x=>x.name===n);if(!sp)return;const L=it.staff.spells,i=L.findIndex(x=>norm(x.name)===norm(n));
   if(i>=0)L.splice(i,1);else{const r=sp.rank?1:0;const j=L.findIndex(x=>x.rank===r);if(j>=0)L.splice(j,1);L.push({name:sp.name,lib:sp.lib,rank:r});L.sort((a,b)=>a.rank-b.rank)}save(c)},
+ scrollRm(e){const c=cur(),it=c.items.find(i=>i.id===e.dataset.id);if(!it)return;c.items=c.items.filter(i=>i!==it);save(c);toast(it.name+' removed')},
  wandFix(e){const c=cur(),it=c.items.find(i=>i.id===e.dataset.id);if(!it)return;it.broken=0;save(c);toast(it.name+' repaired')},
  wandRes(e){const c=cur(),it=c.items.find(i=>i.id===S.ov.wandCheck);S.ov=null;if(!it)return;if(e.dataset.v==='ok'){it.broken=1;save(c);toast(it.name+' is broken until it\'s repaired')}else{c.items=c.items.filter(i=>i!==it);save(c);toast(it.name+' is destroyed')}},
  reloadApp(){location.reload()},
@@ -2154,9 +2167,9 @@ const A={
   const mx=stats(c).maxHP,hp=S.restFull?mx:Math.min(mx,hp0+gain);c.hp=hp>=mx?null:hp;if(hp>=mx)c.conds=c.conds.filter(x=>x.k!=='wounded');
   for(const r in c.spell.slots)c.spell.slots[r].used=0;if(c.spell.x)c.spell.x.used={};
   for(const r in (c.spell.prep||{}))(c.spell.prep[r]||[]).forEach(x=>x.cast=0);
-  c.spell.list.forEach(x=>{if(x.used)x.used=0});c.spell.drained=0;for(const it of c.items){if(it.charges)it.charges=null;if(it.used)it.used=0;if(it.oc)it.oc=0}c.focus.cur=c.focus.max;c.sustain=[];
+  c.spell.list.forEach(x=>{if(x.used)x.used=0});c.spell.drained=0;for(const it of c.items){if(it.charges)it.charges=null;if(it.used)it.used=0;if(it.oc)it.oc=0}const sr=staffRefill(c,true);c.focus.cur=c.focus.max;c.sustain=[];
   c.effects=c.effects.filter(e=>e.until==='manual');c.combat={round:1,used:[],reaction:false,raised:false};
-  S.lastCast=null;S.ov=null;save(c);toast('Rested: '+(hp>=mx?'full HP':'+'+(hp-hp0)+' HP')+', spells and focus back')},
+  S.lastCast=null;S.ov=null;save(c);toast('Rested: '+(hp>=mx?'full HP':'+'+(hp-hp0)+' HP')+', spells and focus back'+(sr&&sr.n?', '+sr.it.name+' '+plural(sr.n,'charge'):''))},
  lvUndoAsk(){S.ov='lvUndoAsk'},
  lvUndo(){const c=cur();if(!c.lvlUndo)return;c.todo=(c.todo||[]).filter(x=>x.kind!=='lvl');const live=['hp','temp','conds','effects','combat','items','sections','stores','money','notes','languages','ui','favs','hero'];const r=clone(c.lvlUndo.snap);for(const k of live)r[k]=clone(c[k]);const mx=maxHP(r,0);if(r.hp!=null)r.hp=Math.min(r.hp,mx);r.id=c.id;S.chars[c.id]=r;S.ov=null;save(r,true);toast('Undone')},
  pbUpdate(){S.view='pbUpdate';S.pbErr=''},

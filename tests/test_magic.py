@@ -93,7 +93,12 @@ with sync_playwright() as p:
     ok(mitem(pg, "Scroll of Fear (rank 1)").count() == 1, "scroll renamed after its spell")
     mitem(pg, "Scroll of Fear (rank 1)").locator("[data-a=castItem]").click(); pg.wait_for_timeout(150)
     ok("Use the scroll (1 left)" in sheet(pg), "cast dialog uses the scroll"); pg.click("#sheet [data-a=castGo]"); pg.wait_for_timeout(150)
-    ok(mitem(pg, "Scroll of Fear (rank 1)").count() == 0, "scroll used up")
+    sc = mitem(pg, "Scroll of Fear (rank 1)")
+    ok(sc.count() == 1 and "gone" in sc.get_attribute("class") and "Used up" in sc.inner_text() and sc.locator("[data-a=castItem]").count() == 0, "last scroll used: still listed, struck through, no Cast")
+    ok(sc.locator("b").evaluate("e=>getComputedStyle(e).textDecorationLine") == "line-through", "scroll name has a strikethrough")
+    tab(pg, "Sheet"); pg.click("[data-a=stab][data-v=gear]"); pg.wait_for_timeout(150)
+    ok(pg.locator(".irow:has-text('Scroll of Fear') div[style*=line-through]").count() == 1, "Gear: used-up scroll struck through, count 0")
+    tab(pg, "Play"); pg.wait_for_timeout(200)
 
     # wand: daily, overcharge, broken, repaired
     mitem(pg, "Magic Wand (1st-Rank Spell)").locator("[data-a=itemSpellOpen]").click(); pg.wait_for_timeout(150)
@@ -117,8 +122,14 @@ with sync_playwright() as p:
     ok(cast_chips(pg) == 0 and pg.locator("[data-a=drainOpen][disabled]").count() == 1, "Force Barrage castable again; drain used today")
 
     # rest
+    pg.click("[data-a=rest]"); pg.wait_for_timeout(100)
+    s = sheet(pg)
+    ok("Staff of Fire refills: 2 charges (gives up Force Barrage again)" in s and "Wands can be used again" in s, f"rest dialog says the staff refills and wands come back")
+    pg.click("#sheet [data-a=restGo]"); pg.wait_for_timeout(200)
+    ok("2 of 2 charges" in mitem(pg, "Staff of Fire").inner_text() and cast_chips(pg) == 1, "rest: staff refilled by itself, Force Barrage given up again")
+    ok("Used today" not in mitem(pg, W).inner_text() and pg.locator("[data-a=drainOpen][disabled]").count() == 0, "rest: wand and drain back")
     pg.click("[data-a=rest]"); pg.wait_for_timeout(100); pg.click("#sheet [data-a=restGo]"); pg.wait_for_timeout(200)
-    ok("Not prepared today" in mitem(pg, "Staff of Fire").inner_text() and "Used today" not in mitem(pg, W).inner_text() and pg.locator("[data-a=drainOpen][disabled]").count() == 0, "rest: staff charges gone, wand and drain back")
+    ok("2 of 2 charges" in mitem(pg, "Staff of Fire").inner_text() and cast_chips(pg) == 1, "a second rest refills the same way")
 
     # Staff Nexus makeshift staff
     pg.click("[data-a=makeStaff]"); pg.wait_for_timeout(150)
@@ -128,6 +139,10 @@ with sync_playwright() as p:
     pg.click("#sheet .btn.gold[data-a=closeOv]"); pg.wait_for_timeout(150)
     t = mitem(pg, "Makeshift staff").inner_text()
     ok("Shield" in t and "Electric Arc" not in t and "Mystic Armor" in t, f"one cantrip (the last picked) and one rank 1 spell: {t!r}")
+    mitem(pg, "Makeshift staff").locator("[data-a=staffPrep]").click(); pg.wait_for_timeout(150)
+    s = sheet(pg)
+    ok("only gets charges from spells you give up" in s and pg.locator("#sheet [data-a=staffGo][disabled]").count() == 1, "makeshift staff: no charges from your highest rank")
+    pg.click("#sheet [data-a=closeOv] >> nth=-1"); pg.wait_for_timeout(100)
 
     pg.wait_for_timeout(2600)
     pg.locator("section:has-text('Magic items') >> nth=-1").evaluate("e=>e.scrollIntoView({block:'start'})"); pg.evaluate("window.scrollBy(0,-12)"); pg.wait_for_timeout(200)
@@ -147,6 +162,7 @@ with sync_playwright() as p:
     ok("Rank 3" in main(pg) and "3 empty" in main(pg), "Play shows the bonus rank 3 slot")
 
     # Spell Substitution
+    pg.evaluate("()=>{const c=cur();for(const r in c.spell.prep)c.spell.prep[r].forEach(x=>x.cast=0);save(c);render(true)}")  # nothing cast yet today
     spells_tab(pg); pg.click("[data-a=thesisChange]"); pg.click("[data-a=thesisPick][data-v='Spell Substitution']"); tab(pg, "Play")
     pg.click("[data-a=substOpen]"); pg.wait_for_timeout(100)
     pg.click("#sheet [data-a=substGo]:has-text('Force Barrage')"); pg.wait_for_timeout(150)
