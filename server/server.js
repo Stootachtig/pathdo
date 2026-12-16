@@ -88,11 +88,12 @@ function hashPass(pw) {
 }
 function checkPass(pw, stored) {
   const [kind, s, h] = String(stored).split('$');
-  if (kind !== 'scrypt') return false;
+  if (kind !== 'scrypt' || !s || !h) return false;
   const want = Buffer.from(h, 'base64');
   const got = crypto.scryptSync(pw, Buffer.from(s, 'base64'), want.length, { N: 16384, r: 8, p: 1 });
   return crypto.timingSafeEqual(want, got);
 }
+const DUMMY = hashPass(crypto.randomBytes(12).toString('hex'));
 // Invite codes and temporary passwords: no look-alike characters (0/O, 1/I/L).
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const WORDS = ['WOLF', 'BEAR', 'HAWK', 'TOAD', 'LYNX', 'NEWT', 'CROW', 'DEER', 'MOTH', 'BOAR', 'GOAT', 'SEAL', 'ORCA', 'IBIS', 'MOLE', 'FROG', 'RUNE', 'TOME', 'HELM', 'BOLT', 'AXE', 'BOW', 'GEM', 'ORB', 'WAND', 'LUTE', 'KEEP', 'TOWER', 'EMBER', 'FROST', 'STORM', 'STONE'];
@@ -105,7 +106,7 @@ function cookies(req) {
   const out = {};
   for (const part of String(req.headers.cookie || '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0) { try { out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim()); } catch { /* a broken cookie is ignored */ } }
   }
   return out;
 }
@@ -129,9 +130,11 @@ async function startSession(res, userId) {
 }
 
 // simple brute-force brake for sign-in and sign-up
+// The proxy in front (Kubernetes ingress) adds the real address at the end of X-Forwarded-For;
+// earlier entries can be typed by anyone, so only the last one counts.
 const attempts = new Map();
 function limited(req) {
-  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',').pop().trim();
   const now = Date.now();
   const a = (attempts.get(ip) || []).filter(t => now - t < 10 * 60 * 1000);
   a.push(now); attempts.set(ip, a);
@@ -212,6 +215,8 @@ async function api(req, res, url) {
     const shared = INVITE && given === INVITE;
     // the very first account on a new server needs no code (there is nobody yet to make invites)
     const needCode = !!INVITE || (!OPEN && !(await emptyServer()));
+    // sign-in ignores upper/lower case, so "Bob" and "bob" can't both exist
+    if ((await pool.query('select 1 from users where lower(username) = lower($1)', [username])).rows[0]) return fail(res, 409, 'That username is taken.');
     const client = await pool.connect();
     try {
       await client.query('begin');
@@ -243,7 +248,9 @@ async function api(req, res, url) {
     const b = await readJson(req);
     const r = await pool.query('select id, username, pass from users where lower(username) = lower($1)', [String(b.username || '').trim()]);
     const u = r.rows[0];
-    if (!u || !checkPass(String(b.password || ''), u.pass)) return fail(res, 401, 'Wrong username or password.');
+    // an unknown name takes as long as a wrong password, so sign-in doesn't reveal which names exist
+    if (!u) { checkPass(String(b.password || ''), DUMMY); return fail(res, 401, 'Wrong username or password.'); }
+    if (!checkPass(String(b.password || ''), u.pass)) return fail(res, 401, 'Wrong username or password.');
     await startSession(res, u.id);
     return send(res, 200, { username: u.username, ...(await meInfo(u.id)) });
   }
@@ -387,7 +394,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
     if (req.method !== 'GET' && req.method !== 'HEAD') return fail(res, 405, 'Method not allowed.');
-    let rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+    let rel;
+    try { rel = decodeURIComponent(url.pathname).replace(/^\/+/, ''); } catch { return fail(res, 400, 'Bad path.'); }
     if (rel === '' || rel === 'index.html') rel = 'index.html';
     if (rel.includes('..')) return fail(res, 400, 'Bad path.');
     if (serveStatic(req, res, rel)) return;
@@ -399,6 +407,9 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) fail(res, 500, 'Something went wrong on the server.');
   }
 });
+
+// expired sign-ins are cleared at start and then once an hour
+setInterval(() => pool.query('delete from sessions where expires_at < now()').catch(e => log('session cleanup failed', e.message)), 3600e3).unref();
 
 migrate().then(() => {
   server.listen(PORT, () => log(`Path-Doer ${BUILD} listening on :${PORT} (signup ${SIGNUP ? (INVITE ? 'with shared or one-time code' : OPEN ? 'open' : 'with one-time invite') : 'off'}${ADMINS.length ? ', admins: ' + ADMINS.join(' ') : ''})`));
