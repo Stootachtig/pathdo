@@ -83,6 +83,7 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}
 .newver{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;margin:8px;border-radius:14px;background:var(--gold-bg);color:var(--gold);font-weight:600;font-size:14px;position:sticky;top:8px;z-index:15}
 .ikon{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--card2)}
 .ikon.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+.actgrp{padding:8px 4px;gap:8px;min-height:40px}
 .wake{width:44px;height:44px;flex:none;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--mute);display:flex;align-items:center;justify-content:center}
 .wake[aria-pressed=true]{background:var(--gold);color:var(--gold-ink);border-color:var(--gold)}
 .cnt{display:block;font-size:14px;font-weight:600;margin-top:2px}
@@ -879,6 +880,8 @@ function itemStrikeBtn(c,it){if(c.weapons.some(w=>norm(w.name)===norm(it.name)))
 /* ---------- pinned actions ----------
    c.pinAct = [{id, grp:'in'|'out'}] (library ids of actions, feats and features that are actions) */
 const SKILLRE=/\b(Acrobatics|Arcana|Athletics|Crafting|Deception|Diplomacy|Intimidation|Medicine|Nature|Occultism|Performance|Religion|Society|Stealth|Survival|Thievery)\b(?= check| \(| DC|, )/;
+/* each part folds on its own: In combat starts open, Out of combat closed */
+function actGrpOpen(c,g){const k=g==='in'?'actIn':'actOut';return c.ui[k]===undefined?g==='in':!!c.ui[k]}
 function actOpen(c){return c.ui.actOpen===undefined?(c.pinAct||[]).length>0:!!c.ui.actOpen}
 function isActPinned(c,id){return (c.pinAct||[]).some(x=>x.id===id)}
 function actGroup(e){return (e.tr||[]).some(t=>t==='exploration'||t==='downtime')?'out':'in'}
@@ -892,8 +895,9 @@ function vPlayActions(c,s){const L=(c.pinAct||[]).map((x,i)=>[x,i]).filter(([x])
  let h=`<section class="card" style="padding:0;gap:0"><button class="sechead" style="padding:14px 16px;gap:10px" data-a="actFold" aria-expanded="${open}">${chev(open)}<span class="lab" style="white-space:nowrap;flex:none">Pinned actions</span><span class="mute" style="flex:1;min-width:0;text-align:right;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(names.length?names.join(', '):'none yet')}</span></button>`;
  if(open){h+=`<div style="padding:0 12px 12px;display:flex;flex-direction:column;gap:6px">`;
   if(!LIB.ready)h+=`<div class="mute" style="padding:4px">Loading the library…</div>`;
-  else for(const [g,label] of [['in','In combat'],['out','Out of combat']]){const xs=L.filter(([x])=>x.grp===g);
-   h+=`<div class="lab" style="padding:6px 4px 0">${label}</div>`+(xs.length?xs.map(([x,i])=>actRow(c,s,x,i)).join(''):`<div class="mute" style="font-size:13px;padding:0 4px">${g==='in'?'For example Demoralize, Trip or Battle Medicine.':'For example Treat Wounds, Search or Refocus.'}</div>`)}
+  else for(const [g,label] of [['in','In combat'],['out','Out of combat']]){const xs=L.filter(([x])=>x.grp===g),go=actGrpOpen(c,g);
+   h+=`<button class="sechead actgrp" data-a="actGrpFold" data-g="${g}" aria-expanded="${go}">${chev(go)}<span class="lab">${label}</span><span class="mute" style="flex:1;min-width:0;text-align:right;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${go?'':esc(xs.map(([x])=>(LIB.byId[x.id]||{}).n).filter(Boolean).join(', ')||'none')}</span></button>`;
+   if(go)h+=xs.length?xs.map(([x,i])=>actRow(c,s,x,i)).join(''):`<div class="mute" style="font-size:13px;padding:0 4px">${g==='in'?'For example Demoralize, Trip or Battle Medicine.':'For example Treat Wounds, Search or Refocus.'}</div>`}
   h+=`<button class="btn line sm" style="align-self:flex-start;margin-top:4px" data-a="actPick">+ Pin an action</button></div>`}
  return h+'</section>'}
 function actPickRows(c){if(!LIB.ready)return '<div class="card mute">Loading the library…</div>';const q=norm(S.aq||'');
@@ -1862,11 +1866,12 @@ const A={
   if(n&&!spendActions(c,n))return toast('Not enough actions left for '+q.tn);
   c.spark='';save(c);toast(q.tn+'! Your spark returns to you. Shift Immanence to empower an ikon again.')},
  actFold(){const c=cur();c.ui.actOpen=!actOpen(c);if(c.ui.actOpen)loadLib();save(c)},
- actPin(e){const c=cur(),id=e.dataset.id,x=LIB.byId[id];c.pinAct=c.pinAct||[];
+ actPin(e){const c=cur(),id=e.dataset.id,x=LIB.byId[id];c.pinAct=c.pinAct||[];if(x&&!isActPinned(c,id))c.ui[actGroup(x)==='in'?'actIn':'actOut']=true;
   if(isActPinned(c,id)){c.pinAct=c.pinAct.filter(y=>y.id!==id);toast('Unpinned')}else{c.pinAct.push({id,grp:x?actGroup(x):'in'});c.ui.actOpen=true;toast('Pinned to Play: '+(x?x.n:'action'))}save(c)},
- actMove(e){const c=cur(),x=c.pinAct[num(e.dataset.i)];if(!x)return;x.grp=x.grp==='out'?'in':'out';save(c)},
+ actGrpFold(e){const c=cur(),g=e.dataset.g;c.ui[g==='in'?'actIn':'actOut']=!actGrpOpen(c,g);save(c)},
+ actMove(e){const c=cur(),x=c.pinAct[num(e.dataset.i)];if(!x)return;x.grp=x.grp==='out'?'in':'out';c.ui[x.grp==='in'?'actIn':'actOut']=true;save(c)},
  actPick(){S.aq='';S.ov={apick:1};loadLib()},
- actPickAdd(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x)return;c.pinAct=c.pinAct||[];c.pinAct.push({id:x.i,grp:actGroup(x)});save(c);toast('Pinned: '+x.n);const l=$('#aqlist');if(l){l.innerHTML=actPickRows(c);return 'keep'}},
+ actPickAdd(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x)return;c.pinAct=c.pinAct||[];c.pinAct.push({id:x.i,grp:actGroup(x)});c.ui[actGroup(x)==='in'?'actIn':'actOut']=true;save(c);toast('Pinned: '+x.n);const l=$('#aqlist');if(l){l.innerHTML=actPickRows(c);return 'keep'}},
  actUse(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x)return;const cb=c.combat;
   if(x.a==='r'){if(cb.reaction)return toast('Your reaction is already used this round');cb.reaction=true;save(c);return toast(x.n+': reaction used')}
   const n=ACOST[x.a]||0,s=stats(c),free=[];for(let i=0;i<s.actions;i++)if(!cb.used[i])free.push(i);
