@@ -328,13 +328,12 @@ function blank(){
   prof:{perception:1,fortitude:1,reflex:1,will:1,classDC:1,unarmored:1,light:0,medium:0,heavy:0,unarmed:1,simple:1,martial:0,advanced:0,skills:{}},
   lores:[],armor:{name:'',cat:'unarmored',ac:0,dexCap:99,pot:0,res:0,check:0,spd:0,str:0},
   shield:{on:false,name:'Steel shield',ac:2,hard:5,max:20,bt:10,hp:20},
-  weapons:[fistStrike()],fistDone:true,spell:{on:false,trad:'',attr:'int',rank:1,slots:{},list:[]},
+  weapons:[],spell:{on:false,trad:'',attr:'int',rank:1,slots:{},list:[]},
   focus:{max:0,cur:0},hero:1,
   hp:null,temp:0,conds:[],combat:{round:1,used:[],reaction:false,raised:false},
   feats:[],items:[],sections:[{id:'gear',name:'Gear'}],stores:defaultStores(),ui:{fold:{},gearOpen:false},money:{pp:0,gp:15,sp:0,cp:0},notes:'',effects:[],favs:[{t:'c',k:'frightened'},{t:'c',k:'off-guard'},{t:'c',k:'prone'}],updated:Date.now()};
 }
 function fix(c){ // fill missing fields from blank, for older or imported data
- if(c&&!c.fistDone&&Array.isArray(c.weapons)){if(!hasUnarmed(c))c.weapons.push(fistStrike());c.fistDone=true}
  const b=blank();
  for(const k in b){ if(c[k]===undefined||c[k]===null&&k!=='hp') c[k]=b[k]; else if(b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k])) c[k]=Object.assign({},b[k],c[k]); }
  c.prof.skills=c.prof.skills||{};
@@ -457,7 +456,7 @@ function fromPB(text){
   c.weapons.push(wp);items.push({name:nm,qty:num(w.qty,1),bulk:'1',sec:'aw',store:'held'});
  }
  for(const e of (b.equipment||[])){if(!Array.isArray(e))continue;items.push({name:String(e[0]),qty:num(e[1],1),bulk:'',sec:'gear',store:'pack'})}
- if(!hasUnarmed(c))c.weapons.push(fistStrike());c.fistDone=true;
+
  c.sections=[{id:'aw',name:'Armor & weapons'},{id:'gear',name:'Gear'}];c.items=items.map(it=>({id:uid(),note:'',fav:false,...it}));
  const sc=(b.spellCasters||[]).find(s=>s&&s.spellcastingType!=='innate')||(b.spellCasters||[])[0];
  if(sc){c.spell.on=true;c.spell.trad=cap(sc.magicTradition||'')+' '+(sc.spellcastingType||'');c.spell.attr=ATTRS.includes(sc.ability)?sc.ability:'int';c.spell.rank=Math.max(1,r(sc.proficiency));
@@ -750,6 +749,7 @@ function grantRows(c){const o=S.ov,q=norm(S.sq||''),x=c.spell.x;
 function vSettings(c){const st=c.settings||{};const tog=(k,label,help)=>`<div class="row" style="justify-content:space-between;gap:12px"><div><b>${label}</b><div class="mute" style="font-size:13px">${help}</div></div><button class="pick" style="flex:none;min-width:64px" data-a="setTog" data-k="${k}" aria-pressed="${!!st[k]}">${st[k]?'On':'Off'}</button></div>`;
  return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Settings"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Settings</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
  <span class="lab">For ${esc(c.name)}</span>${tog('hideHero','Hide hero points','For groups that don\'t use hero points.')}
+ <div class="row" style="justify-content:space-between;gap:12px"><div><b>Fist Strike</b><div class="mute" style="font-size:13px">Punch: 1d4 bludgeoning, agile, finesse, nonlethal.</div></div>${hasUnarmed(c)?`<span class="mute" style="flex:none;font-size:14px">✓ Added</span>`:`<button class="btn line sm" style="flex:none" data-a="addFist">Add Fist Strike</button>`}</div>
  ${WL.ok?`<span class="lab" style="margin-top:6px">On this device</span><div class="row" style="justify-content:space-between;gap:12px"><div><b>Keep the screen on</b><div class="mute" style="font-size:13px">While Path-Doer is open. Also the sun button on Play.</div></div><button class="pick" style="flex:none;min-width:64px" data-a="wake" aria-pressed="${WL.on}">${WL.on?'On':'Off'}</button></div>`:''}</div></div>`}
 
 /* ---------- casting ---------- */
@@ -1454,6 +1454,7 @@ function buildChar(d){
  if(ar&&ar.ar){c.armor={name:ar.n,cat:ar.ar.cat,ac:ar.ar.ac,dexCap:ar.ar.dex??99,pot:0,res:0,check:ar.ar.check,spd:ar.ar.spd,str:ar.ar.str};c.items.push({id:uid(),name:ar.n,qty:1,bulk:ar.b||'',sec:'aw',store:'worn',lib:ar.i})}
  if(sh&&sh.sh){c.shield={on:true,name:sh.n,ac:sh.sh[0],hard:sh.sh[1],max:sh.sh[2],bt:sh.sh[3],hp:sh.sh[2]};c.items.push({id:uid(),name:sh.n,qty:1,bulk:sh.b||'',sec:'aw',store:'held',lib:sh.i})}
  for(const id of g.weapons){const e=cE(id);if(!e)continue;c.weapons.push(libWeapon(e));c.items.push({id:uid(),name:e.n,qty:1,bulk:e.b||'',sec:'aw',store:'held',lib:e.i})}fistLast(c);
+ if(g.fist!==false&&!hasUnarmed(c)){c.weapons.push(fistStrike());fistLast(c)}
  if(g.pack){const p=LIB.all.find(e=>e.k==='item'&&e.n==="Adventurer's Pack");if(p)c.items.push({id:uid(),name:p.n,qty:1,bulk:p.b||'',sec:'gear',store:'pack',lib:p.i,note:'Backpack, bedroll, chalk, flint and steel, rope, rations, soap, torches, waterskin'})}
  const left=1500-crGearCp(cr);const L=Math.max(0,left);c.money={pp:0,gp:Math.floor(L/100),sp:Math.floor(L%100/10),cp:L%10};
  c.items.forEach(it=>{it.note=it.note||'';it.fav=false;it.pin=false});
@@ -1541,7 +1542,8 @@ function vCreate(c){
   h+=`<section class="banner"><div style="flex:1"><b>Money left: ${fmtCp(left)}</b><div class="mute" style="font-size:13px">You start with 15 gp. Prices are taken off as you pick.</div></div></section>`;
   h+=slot('armor','Armor',g.armor)+slot('shield','Shield',g.shield);
   h+=`<section class="card" style="gap:8px"><div class="row" style="justify-content:space-between"><span class="lab">Weapons (${g.weapons.length})</span><button class="btn line sm" data-a="crGearPick" data-k="weapon">+ Add</button></div>${g.weapons.map(id=>cE(id)).filter(Boolean).map(e=>`<div class="irow"><div style="flex:1;padding:6px 0"><b>${esc(e.n)}</b><div class="mute" style="font-size:12px">${esc(((e.m||[]).filter(x=>['Price','Damage','Range'].includes(x[0])).map(x=>x[0]+' '+x[1])).join(' · '))}</div></div><button class="pin" data-a="crWeapRm" data-id="${e.i}" aria-label="Remove ${esc(e.n)}">${ICON.x}</button></div>`).join('')}</section>
-  <label class="card row" style="gap:10px;min-height:44px;flex-direction:row;align-items:center"><input type="checkbox" data-a="crPack" ${g.pack?'checked':''} style="width:22px;height:22px"><span>Adventurer's Pack <span class="mute" style="font-size:13px">(backpack, bedroll, rope, rations, torches and more)</span></span></label>`;
+  <label class="card row" style="gap:10px;min-height:44px;flex-direction:row;align-items:center"><input type="checkbox" data-a="crPack" ${g.pack?'checked':''} style="width:22px;height:22px"><span>Adventurer's Pack <span class="mute" style="font-size:13px">(backpack, bedroll, rope, rations, torches and more)</span></span></label>
+  <label class="card row" style="gap:10px;min-height:44px;flex-direction:row;align-items:center"><input type="checkbox" data-a="crFist" ${g.fist!==false?'checked':''} style="width:22px;height:22px"><span>Fist Strike <span class="mute" style="font-size:13px">(punch: 1d4 bludgeoning, agile, finesse, nonlethal; free)</span></span></label>`;
  }
  if(st==='review'){
   const b=buildChar(c),s=stats(b),todo=crTodo(c);
@@ -1725,6 +1727,7 @@ const A={
  crGearRm(e){const c=cur();c.cr.gear[e.dataset.k]='';save(c)},
  crWeapRm(e){const c=cur(),w=c.cr.gear.weapons,i=w.indexOf(e.dataset.id);if(i>=0)w.splice(i,1);save(c)},
  crPack(){const c=cur();c.cr.gear.pack=!c.cr.gear.pack;save(c)},
+ crFist(){const c=cur();c.cr.gear.fist=c.cr.gear.fist===false;save(c)},
  crDone(){const c=cur();const n=$('#crName');if(n)c.cr.name=n.value;const b=buildChar(c);b.todo=createTodos(c,b);delete b.draft;delete b.cr;delete b.lvlTodo;S.chars[b.id]=b;save(b,true);S.cur=b.id;S.view='char';S.tab='play';S.stab='skills';scrollTo(0,0);toast(b.name+' is ready!')},
  crDiscard(e){S.ov={discard:e.dataset.id}},
  crDiscardYes(){const id=S.ov.discard;S.ov=null;remove(id);toast('Discarded')},
@@ -1752,6 +1755,7 @@ const A={
   scrollTo(0,0)},
  wake(){return wlSet(!WL.on)},
  settings(){S.ov='settings'},
+ addFist(){const c=cur();if(hasUnarmed(c))return;c.weapons.push(fistStrike());fistLast(c);save(c);toast('Fist Strike added to Play')},
  setTog(e){const c=cur();c.settings=c.settings||{};c.settings[e.dataset.k]=!c.settings[e.dataset.k];save(c)},
  spPin(e){const c=cur(),sp=c.spell.list[num(e.dataset.i)];if(!sp)return;sp.pin=!sp.pin;save(c);toast(sp.pin?'Pinned to Play screen':'Unpinned')},
  castOpen(e){S.ov={cast:{i:num(e.dataset.i)},sel:null}},

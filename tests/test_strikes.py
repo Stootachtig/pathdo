@@ -22,8 +22,14 @@ with sync_playwright() as p:
     pg.click("[data-a=new]"); pg.wait_for_timeout(150); pg.click("[data-a=newQuick]"); pg.wait_for_timeout(200)
     pg.fill("input[data-d=name]", "Brakka"); pg.locator("[data-a=saveEdit]").first.click(); pg.wait_for_timeout(300)
     pg.click("nav >> text=Play"); pg.wait_for_timeout(200)
+    ok("Fist" not in main(pg), "a hand-made character starts without a Fist")
+    pg.click("nav >> text=Sheet"); pg.wait_for_timeout(150); pg.click("[data-a=settings]"); pg.wait_for_timeout(150)
+    ok("Fist Strike" in pg.inner_text("#sheet"), "Settings offers Add Fist Strike")
+    pg.click("[data-a=addFist]"); pg.wait_for_timeout(150)
+    ok("✓ Added" in pg.inner_text("#sheet"), "Settings shows the Fist is added")
+    pg.click("#sheet [data-a=closeOv] >> nth=-1"); pg.click("nav >> text=Play"); pg.wait_for_timeout(200)
     m = main(pg)
-    ok("Fist" in m and "1d4" in m and "bludgeoning" in m, "new character has a Fist strike")
+    ok("Fist" in m and "1d4" in m and "bludgeoning" in m, "Fist Strike on Play")
 
     # library weapon card: Add as Strike
     pg.click("nav >> text=Rules"); pg.wait_for_timeout(200)
@@ -105,6 +111,21 @@ with sync_playwright() as p:
     pg.screenshot(path=OUT + "/itempick.png")
     pg.click("#sheet [data-a=closeOv] >> nth=-1")
 
+    # the creator asks about the Fist in the Gear step
+    pg3 = ctx.new_page(); pg3.goto(APP_URL); pg3.wait_for_timeout(600)
+    def choose(q, name):
+        pg3.fill("#crq", q); pg3.wait_for_timeout(120); pg3.click(f"#crlist .lrow:has(b:text-is('{name}'))"); pg3.wait_for_timeout(120)
+    for want in (True, False):
+        pg3.click(".top [data-a=toList]") if pg3.locator(".top [data-a=toList]").count() else None; pg3.wait_for_timeout(200)
+        pg3.click("[data-a=new]"); pg3.click("[data-a=newGuided]"); pg3.wait_for_function("!document.querySelector('#libprog')", timeout=30000); pg3.wait_for_timeout(200)
+        choose("human", "Human"); pg3.click("text=Next: Heritage"); pg3.click("#crlist .lrow >> nth=0")
+        pg3.click("text=Next: Background"); choose("acolyte", "Acolyte"); pg3.click("text=Next: Class"); choose("fighter", "Fighter")
+        pg3.click("[data-a=crGo] >> text=Gear"); pg3.wait_for_timeout(150)
+        if want: ok(pg3.locator("[data-a=crFist]").is_checked(), "Gear step: Fist Strike asked, on by default")
+        else: pg3.click("[data-a=crFist]"); pg3.wait_for_timeout(100)
+        pg3.click("[data-a=crGo] >> text=review"); pg3.fill("#crName", "Fist " + str(want)); pg3.wait_for_timeout(80); pg3.click("[data-a=crDone]"); pg3.wait_for_timeout(300)
+        pg3.click("nav >> text=Play"); pg3.wait_for_timeout(200)
+        ok(("Fist\n" in main(pg3) or "Fist " in main(pg3).split("STRIKES")[-1]) == want if "STRIKES" in main(pg3).upper() else not want, f"creator with Fist {'on' if want else 'off'}")
     # the sample character also has a Fist
     ctx2 = b.new_context(viewport={"width": 390, "height": 844}); ctx2.add_init_script(FAKE); pg2 = ctx2.new_page()
     pg2.goto(APP_URL); pg2.wait_for_timeout(600); pg2.click("text=Try a sample character"); pg2.wait_for_timeout(400)
