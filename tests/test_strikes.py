@@ -38,6 +38,19 @@ with sync_playwright() as p:
     ok(m.find("Longsword") < m.find("Fist"), "the Fist stays at the bottom of the Strikes")
     pg.click("nav >> text=Sheet"); pg.click("[data-a=stab][data-v=gear]"); pg.wait_for_timeout(200)
     ok("Longsword" in main(pg), "Longsword also in gear")
+    # the item window: rules text, how many and pin on top; the rest under "More settings"
+    pg.click("[data-a=itemOpen]:has-text('Longsword') >> nth=0"); pg.wait_for_timeout(200)
+    t = sheet(pg)
+    ok(pg.locator("#sheet .itrules").count() == 1 and "1d8 slashing" in pg.inner_text("#sheet .itrules"), "item window shows the rules text")
+    ok(pg.locator("#itQty").is_visible() and pg.locator("#itPin").is_visible() and not pg.locator("#itBulk").is_visible(), "how many and pin visible, other settings folded away")
+    pg.wait_for_timeout(2600); pg.screenshot(path=OUT + "/itemwin.png")
+    pg.click("[data-a=itQtyStep][data-v='1']"); pg.wait_for_timeout(100)
+    ok(pg.input_value("#itQty") == "2", "+ raises how many")
+    pg.click(".itmore summary"); pg.wait_for_timeout(150)
+    ok(pg.locator("#itBulk").is_visible() and pg.locator("#itStore").is_visible(), "More settings opens in the same window")
+    pg.click("[data-a=itemSave]"); pg.wait_for_timeout(200)
+    ok("\n2\n" in pg.inner_text(".irow:has-text('Longsword') >> nth=0") + "\n", "saved: 2 longswords")
+
 
     # gear: Add opens the library picker
     pg.click("[data-a=itemNew] >> nth=-1"); pg.wait_for_timeout(300)

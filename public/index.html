@@ -71,6 +71,13 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}
 .dmg{flex:1;height:48px;border-radius:12px;border:1px solid #5A2E2C;background:#2B1C1C;color:var(--red);font-weight:600}
 .chip.prep{background:var(--card2);border:1px solid var(--line);color:inherit;font-size:13px;padding:6px 10px;min-height:34px}
 .chip.prep.cast{text-decoration:line-through;opacity:.5}
+.itrules{max-height:36vh;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;background:var(--card2)}
+.itrules>*{flex-shrink:0}
+.itmore{border-top:1px solid var(--line);padding-top:10px}
+.itmore summary::-webkit-details-marker{display:none}
+.itmore summary::before{content:'▸';color:var(--gold);width:14px}
+.itmore[open] summary::before{content:'▾'}
+.itmore summary{font-weight:600;cursor:pointer;min-height:40px;display:flex;align-items:center;gap:8px}
 .wake{width:44px;height:44px;flex:none;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--mute);display:flex;align-items:center;justify-content:center}
 .wake[aria-pressed=true]{background:var(--gold);color:var(--gold-ink);border-color:var(--gold)}
 .cnt{display:block;font-size:14px;font-weight:600;margin-top:2px}
@@ -1101,15 +1108,21 @@ function vOverlay(c){
  if(S.ov&&S.ov.ipick)return vItemPick(c);
  if(S.ov&&S.ov.item){
   const isNew=S.ov.item==='new';const it=isNew?Object.assign({name:'',qty:1,bulk:'L',sec:S.ov.sec||S.lastSec||c.sections[0].id,store:S.lastStore||'pack',note:'',fav:false},S.ov.pre||{}):c.items.find(i=>i.id===S.ov.item);if(!it)return '';
-  return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Item"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">${isNew?'Add item':esc(it.name)}</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
+  const le=it.lib&&LIB.byId[it.lib],meta=le?(le.m||[]).map(([k,v])=>`<div class="mk">${esc(k)}</div><div>${esc(v)}</div>`).join(''):'';
+  const more=isNew&&!le; // a new custom item needs a name, so its settings start open
+  return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Item"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2 class="serif" style="font-size:22px">${isNew&&!it.name?'Add item':esc(it.name)}</h2>${le?`<div class="mute" style="font-size:13px">${esc(le.c||'Item')}${le.l?' · level '+le.l:''}</div>`:''}</div><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
+  ${le?`<div class="itrules">${le.tr&&le.tr.length?`<div class="kinds">${le.tr.map(t=>`<span class="trait">${esc(t.replace(/-/g,' '))}</span>`).join('')}</div>`:''}${meta?`<div class="meta">${meta}</div>`:''}<div class="desc">${md(le.d)}</div></div>`:''}
+  <div class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap"><div class="row" style="gap:8px"><span style="font-weight:600">How many</span><div class="qty"><button data-a="itQtyStep" data-v="-1" aria-label="One less">−</button><input class="in" id="itQty" type="number" inputmode="numeric" min="0" value="${num(it.qty,1)}" style="width:64px;text-align:center" aria-label="How many"><button data-a="itQtyStep" data-v="1" aria-label="One more">+</button></div></div>
+  <label class="row" style="gap:10px;min-height:44px"><input type="checkbox" id="itPin" ${it.pin?'checked':''} style="width:22px;height:22px"> <span>Pin to Play screen</span></label></div>
+  ${isNew&&le&&le.w?`<label class="row" style="gap:10px;min-height:44px"><input type="checkbox" id="itStrike" checked style="width:22px;height:22px"> <span>Also add as a Strike (Play screen)</span></label>`:''}${isNew?'':itemStrikeBtn(c,it)}
+  <details class="itmore" ${more||S.ov.more?'open':''}><summary>More settings <span class="mute" style="font-weight:400;font-size:13px">name, Bulk, section, storage, note</span></summary><div style="display:flex;flex-direction:column;gap:12px;margin-top:12px">
   <label class="fld"><span>Name</span><input class="in" id="itName" value="${esc(it.name)}"></label>
-  <div class="grid2"><label class="fld"><span>How many</span><input class="in" id="itQty" type="number" inputmode="numeric" min="0" value="${num(it.qty,1)}"></label><label class="fld"><span>Bulk each (number, L or empty)</span><input class="in" id="itBulk" value="${esc(it.bulk)}"></label></div>
+  <div class="grid2"><label class="fld"><span>Bulk each (number, L or empty)</span><input class="in" id="itBulk" value="${esc(it.bulk)}"></label><label class="fld"><span>Storage spot (for Bulk)</span><select class="in" id="itStore">${c.stores.map(x=>`<option value="${esc(x.id)}" ${x.id===it.store?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label></div>
   <div class="grid2"><label class="fld"><span>Section (your own grouping)</span><select class="in" id="itSec">${c.sections.map(x=>`<option value="${esc(x.id)}" ${x.id===it.sec?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label><label class="fld"><span>…or a new section</span><input class="in" id="itNewSec" placeholder="e.g. Potions"></label></div>
-  <label class="fld"><span>Storage spot (for Bulk)</span><select class="in" id="itStore">${c.stores.map(x=>`<option value="${esc(x.id)}" ${x.id===it.store?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
-  <label class="fld"><span>Note</span><textarea class="in" id="itNote" rows="2">${esc(it.note||'')}</textarea></label>${it.lib&&LIB.byId[it.lib]?`<button class="btn line sm" data-a="libOpen" data-id="${it.lib}">Read the rules text</button>`:''}${isNew?'':itemStrikeBtn(c,it)}
-  ${isNew&&it.lib&&LIB.byId[it.lib]&&LIB.byId[it.lib].w?`<label class="row" style="gap:10px;min-height:44px"><input type="checkbox" id="itStrike" checked style="width:22px;height:22px"> <span>Also add as a Strike (Play screen)</span></label>`:''}<label class="row" style="gap:10px;min-height:44px"><input type="checkbox" id="itFav" ${it.fav?'checked':''} style="width:22px;height:22px"> <span>★ Favourite (top of the Gear tab)</span></label><label class="row" style="gap:10px;min-height:44px"><input type="checkbox" id="itPin" ${it.pin?'checked':''} style="width:22px;height:22px"> <span>Pin to Play screen</span></label>
-  <div class="row"><button class="btn line" style="flex:1" data-a="closeOv">Cancel</button><button class="btn gold" style="flex:1" data-a="itemSave">Save</button></div>
-  ${isNew?'':S.ov.del?`<div class="row"><span style="flex:1">Delete ${esc(it.name)}?</span><button class="btn line sm" data-a="itemDelNo">Keep</button><button class="btn sm" style="background:#5A2E2C;color:#fff" data-a="itemDelYes">Delete</button></div>`:`<button class="btn line" style="color:var(--red)" data-a="itemDel">Delete item</button>`}</div></div>`;
+  <label class="fld"><span>Note</span><textarea class="in" id="itNote" rows="2">${esc(it.note||'')}</textarea></label>
+  <label class="row" style="gap:10px;min-height:44px"><input type="checkbox" id="itFav" ${it.fav?'checked':''} style="width:22px;height:22px"> <span>★ Favourite (top of the Gear tab)</span></label>
+  ${isNew?'':S.ov.del?`<div class="row"><span style="flex:1">Delete ${esc(it.name)}?</span><button class="btn line sm" data-a="itemDelNo">Keep</button><button class="btn sm" style="background:#5A2E2C;color:#fff" data-a="itemDelYes">Delete</button></div>`:`<button class="btn line" style="color:var(--red)" data-a="itemDel">Delete item</button>`}</div></details>
+  <div class="row"><button class="btn line" style="flex:1" data-a="closeOv">Cancel</button><button class="btn gold" style="flex:1" data-a="itemSave">Save</button></div></div></div>`;
  }
  if(S.ov&&S.ov.sec){
   const isNew=S.ov.sec==='new';const sec=isNew?{name:''}:c.sections.find(x=>x.id===S.ov.sec);if(!sec)return '';const others=c.sections.filter(x=>x.id!==S.ov.sec);
@@ -1824,7 +1837,8 @@ const A={
   if(e){const w=libWeapon(e);w.name=it.name;c.weapons.push(w);fistLast(c);save(c);toast(it.name+' added as a Strike');return}
   c.weapons.push({name:it.name,cat:'simple',attr:'str',die:'d6',striking:0,pot:0,dtype:'',dmgAttr:'str',agile:false,traits:'',extra:'',dmgBonus:0});fistLast(c);save(c);
   S.ov=null;S.draft=clone(c);S.view='edit';S.confirmDel=false;S.editFocus='weapons';S.editName=it.name;toast('Set the damage for '+it.name)},
- itemDel(){S.ov.del=true},itemDelNo(){S.ov.del=false},
+ itQtyStep(e){const q=$('#itQty');if(q)q.value=Math.max(0,num(q.value,0)+num(e.dataset.v));return 'keep'},
+ itemDel(){S.ov.del=true;S.ov.more=1},itemDelNo(){S.ov.del=false},
  itemDelYes(){const c=cur();c.items=c.items.filter(i=>i.id!==S.ov.item);S.ov=null;save(c);toast('Item deleted')},
  itPin(e){const c=cur(),it=c.items.find(i=>i.id===e.dataset.id);if(it){it.pin=!it.pin;save(c);toast(it.pin?'Pinned to Play screen':'Unpinned')}},
  itUse(e){const c=cur(),it=c.items.find(i=>i.id===e.dataset.id);if(it&&num(it.qty,1)>0){it.qty=num(it.qty,1)-1;save(c);toast(it.name+': '+it.qty+' left')}},

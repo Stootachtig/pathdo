@@ -10,6 +10,9 @@ from playwright.sync_api import sync_playwright
 src=open(os.path.join(HERE,'test_app.py')).read()
 FAKE=src.split('FAKE = r"""')[1].split('"""')[0]
 errors=[]
+def pick_store(pg,label):
+    # set the storage spot by its label (inside the item window's "More settings")
+    pg.locator("#itStore").evaluate("(e,l)=>{const o=[...e.options].find(o=>o.text===l);e.value=o.value}", label)
 def ok(c,m):
     print(("PASS " if c else "FAIL ")+m)
     if not c: errors.append(m)
@@ -38,7 +41,7 @@ with sync_playwright() as p:
     pg.click("[data-a=itemNew] >> nth=-1"); pg.wait_for_timeout(150)
     ok("Add to" in pg.inner_text("#sheet") and pg.locator("#iq").count() == 1, "Add opens the library item picker")
     pg.click("[data-a=itemCustom]"); pg.wait_for_timeout(100); pg.fill("#itName","Anvil"); pg.fill("#itQty","1"); pg.fill("#itBulk","5"); pg.fill("#itNewSec","Loot")
-    pg.select_option("#itStore",label="Bag of holding (type I)"); pg.check("#itFav"); pg.click("[data-a=itemSave]"); pg.wait_for_timeout(50)
+    pick_store(pg,"Bag of holding (type I)"); pg.check("#itFav"); pg.click("[data-a=itemSave]"); pg.wait_for_timeout(50)
     heads=pg.locator(".sechead b").all_inner_texts(); ok(heads[-1]=="Loot","new section from item form")
     ok("7 / 9 before" in pg.inner_text(".main"),"anvil in bag of holding doesn't count")
     ok("Bag of holding (type I) · 5 Bulk" in pg.inner_text(".main"),"store shown under item")
@@ -46,7 +49,7 @@ with sync_playwright() as p:
     pg.click(".irow:has-text('Anvil') [data-a=itPin]"); pg.wait_for_timeout(50)
     ok(pg.locator("[data-a=itPin][aria-pressed=true]").count()==2,"pin button pins")
     # move anvil to Worn -> encumbered
-    pg.wait_for_timeout(2600); pg.click(".irow >> text=Anvil >> nth=-1"); print("OV:",pg.inner_text("#sheet")[:60]); pg.select_option("#itStore",label="Worn"); pg.click("[data-a=itemSave]"); pg.wait_for_timeout(50)
+    pg.wait_for_timeout(2600); pg.click(".irow >> text=Anvil >> nth=-1"); print("OV:",pg.inner_text("#sheet")[:60]); pick_store(pg,"Worn"); pg.click("[data-a=itemSave]"); pg.wait_for_timeout(50)
     ok("12 / 9 before" in pg.inner_text(".main"),"anvil worn -> 12 Bulk")
     pg.click("nav >> text=Play"); pg.wait_for_timeout(50)
     ok("Encumbered" in pg.inner_text(".main"),"auto encumbered")
