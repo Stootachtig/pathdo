@@ -623,7 +623,7 @@ function busyField(){const a=document.activeElement;if(a&&a.closest('#app,#sheet
  return [...document.querySelectorAll('#sheet input:not([data-ui]),#sheet textarea,#sheet select')].some(x=>x.type==='checkbox'?x.checked!==x.defaultChecked:x.tagName==='SELECT'?[...x.options].some(o=>o.selected!==o.defaultSelected):x.value!==x.defaultValue)}
 /* self-hosted: notice when a new version is live, so nobody keeps using an old copy */
 function watchVersion(){if(!S.build)return;const check=async()=>{try{const r=await fetch('/healthz',{cache:'no-store'});const j=await r.json();if(j.build&&j.build!==S.build&&!S.newVersion){S.newVersion=true;render(true)}}catch(e){}};
- setInterval(check,5*60e3);document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});}
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});window.addEventListener('focus',check);}
 function render(force){
  if(!force&&busyField()){needRender=true;return}
  needRender=false;
