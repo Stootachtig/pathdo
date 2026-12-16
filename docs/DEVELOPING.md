@@ -198,19 +198,30 @@ Conventions:
   lores: [{name, rank}],
   armor: {name, cat, ac, dexCap, pot, res, check, spd, str},
   shield: {on, name, ac, hard, max, bt, hp},
-  weapons: [{name, cat, attr, die, striking, pot, dtype, dmgAttr, agile, traits, extra, dmgBonus, rank?}],
+  weapons: [{name, cat, attr, die, striking, pot, dtype, dmgAttr, agile, traits, extra, dmgBonus, rank?,
+             lib?, rl?,                // library entry; reload ('0' bows … '1'+ guns and crossbows)
+             mu?: {die, dt, group, tr}, mode?: 'melee',   // combination weapons: the melee half, and which half is in use
+             load?: [null|''|itemId], ammo?}],         // per barrel: empty, normal ammo, special ammo; ammo for the next reload
   spell: {on, trad, attr, rank, slots: {1: {max, used}},
           list: [{name, rank, lib?, src?, g?: 'focus'|'innate'|'x', per?: 'day'|'will', used?, pin?}],
           prep?: {rank: [{name, lib?, cast}]},           // prepared casters: what's in each slot today (0 = cantrips)
           x?: {of, trad, attr, used: {rank: 0|1}},   // archetype spellcasting (slots computed from feats)
-          done?: [source names marked "Not needed"]},
+          done?: [source names marked "Not needed"],
+          drained?,                                  // Drain Bonded Item used today
+          blend?: {t: [[fromRank, toRank]], c: rank},  // Spell Blending trades (c: one slot for 2 cantrips)
+          dailyFeat?},                               // Experimental Spellshaping: today's spellshape feat (lib id)
   focus: {max, cur, src?: [sources that raised the pool]},
-  settings?: {hideHero}, sustain?: [{name, lib}],   // per-character settings; spells being sustained
+  settings?: {hideHero, noAmmo}, sustain?: [{name, lib}],   // per-character settings; spells being sustained
+  choice?: {way, thesis},                         // Gunslinger Way (lib id) and arcane thesis (name), when not found in feats
   focus: {max, cur}, hero,
   conds: [{k, v}], effects: [{id, key, name, mods: [{type, amt, tg}], until, left}],
   combat: {round, used: [bool], reaction, raised},
   feats: [{name, type, level, text, lib?}],
-  items: [{id, name, qty, bulk, sec, store, note, fav, pin, lib?}],
+  items: [{id, name, qty, bulk, sec, store, note, fav, pin, lib?,
+           charges?: {cur, max},               // a staff prepared today
+           used?, oc?, broken?,                // wands: today's casting, overcharged today, broken
+           spell?: {name, lib},                // the spell in a general wand or scroll
+           makeshift?, staff?: {spells: [{name, lib, rank}]}}],   // Staff Nexus makeshift staff
   sections: [{id, name}], stores: [{id, name, ignore, cap, self}],
   money: {pp, gp, sp, cp}, notes, languages,
   favs: [...], ui: {fold, gearOpen, favLib, recent}, updated
@@ -294,6 +305,8 @@ pip install playwright && python -m playwright install chromium
 | `test_casting.py` | Settings (hide hero points, per character), counters in spell pickers, preparing spells (wizard), pinned spells and prepared chips on Play, Cast with prepared slots, undo, heightened text, rest (HP, prepared spells back), spontaneous slots (bard), Cast and apply effect, sustain reminder |
 | `test_strikes.py` | Item window layout (rules text, how many with − and +, pin on top; More settings folded), Fist Strike: asked in the creator Gear step, Add Fist Strike in Settings, kept last, Add as Strike on library weapons and in the item window (library weapon directly, custom item via Edit › Weapons), the gear Add buttons open a library picker with categories (weapons also become Strikes), Nothing found → custom item |
 | `test_actions.py` | Pinned actions on Play: pin from the library, the picker (your own feats first) and the Feats tab; In / Out of combat; skill bonus (Demoralize → Intimidation); Use spends actions or the reaction; folding, and In / Out of combat each fold on their own |
+| `test_guns.py` | Gunslinger: choose a Way, the round 1 deed reminder, reload move and deeds; Shoot and Reload with loaded/empty, ammo counted from Gear (library rounds come in 10s), the Way's reload move, special ammo picked in the ammo window (falls back to normal when it runs out), Don't count ammo, out of ammo, combination weapon Gun/Melee (melee damage, critical fusion note), capacity weapons with one dot per barrel |
+| `test_magic.py` | Wizard and magic items: choosing the arcane thesis; staves (prepare with charges from the highest rank, give up a prepared spell, cast with charges, cantrips free, undo); scrolls (choose the spell, renamed, used up); wands (daily casting, overcharge, flat check, broken and repaired); Drain Bonded Item; rest; Staff Nexus makeshift staff; Spell Blending (2 slots for a higher one, a slot for 2 cantrips); Spell Substitution; Experimental Spellshaping; Drain Familiar |
 | `test_exemplar.py` | Exemplar: adding ikons, Shift Immanence (free once at initiative, then 1 action), immanence in the numbers (+2 spirit on the linked Strike, +1 status to attacks, +10 Speed), transcendence returns the spark, imbued ikon feats |
 | `test_update.py` | Self-hosted: the "new version available" notice after the server is updated (needs two local images with different `BUILD_ID`) |
 | `test_wake.py` | Keep-screen-on button on Play (Screen Wake Lock, with a stand-in lock): on/off, taken again when the app is visible again, remembered per device, message when the browser refuses |

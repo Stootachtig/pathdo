@@ -371,6 +371,13 @@ for d in load('equipment'):
     if t == 'weapon':
         dm = s.get('damage') or {}
         e['w'] = {'die': dm.get('die') or 'd4', 'dice': dm.get('dice') or 1, 'dt': dm.get('damageType') or '', 'cat': s.get('category') or 'simple', 'range': s.get('range') or 0}
+        rl = (s.get('reload') or {}).get('value')
+        if s.get('range') and rl not in (None, '', '-'):
+            e['w']['rl'] = rl  # reload: '0', '1', '2' … (Interact actions)
+        mu = s.get('meleeUsage')
+        if mu:  # combination weapons: the melee half
+            md = mu.get('damage') or {}
+            e['w']['mu'] = {'die': md.get('die') or 'd4', 'dt': md.get('type') or md.get('damageType') or '', 'group': mu.get('group') or '', 'tr': mu.get('traits') or []}
         meta += [('Damage', f"{dm.get('dice', 1)}{dm.get('die', '')} {dm.get('damageType', '')}".strip() if dm.get('die') else ''), ('Category', (s.get('category') or '').title()), ('Group', (s.get('group') or '').title()),
                  ('Range', f"{s['range']} ft" if s.get('range') else ''), ('Reload', (s.get('reload') or {}).get('value') if s.get('range') else '')]
     if t == 'armor':
@@ -381,6 +388,12 @@ for d in load('equipment'):
         hp = s.get('hp') or {}
         meta += [('AC bonus', f"+{s.get('acBonus', 0)}"), ('Hardness', s.get('hardness')), ('HP', hp.get('max')), ('Broken threshold', hp.get('brokenThreshold') or (hp.get('max', 0) // 2 if hp.get('max') else ''))]
         e['sh'] = [s.get('acBonus', 2), s.get('hardness', 0), hp.get('max', 0), hp.get('brokenThreshold') or hp.get('max', 0) // 2]
+    if t == 'ammo':
+        nm = d['name']
+        basic = (s.get('level') or {}).get('value', 0) == 0 and (nm in ('Arrows', 'Bolts', 'Sling Bullets', 'Blowgun Darts', 'Backpack Ballista Bolts') or nm.startswith('Rounds') or 'Magazine' in nm)
+        e['am'] = {'n': s.get('quantity') or 1, 'basic': 1 if basic else 0}
+        u = s.get('uses') or {}
+        if (u.get('max') or 1) > 1: e['am']['shots'] = u['max']
     if t == 'backpack':
         bk = s.get('bulk') or {}
         meta += [('Capacity', f"{bk.get('capacity')} Bulk" if bk.get('capacity') else ''), ('Bulk ignored', bk.get('ignored'))]

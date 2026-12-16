@@ -71,6 +71,14 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}
 .dmg{flex:1;height:48px;border-radius:12px;border:1px solid #5A2E2C;background:#2B1C1C;color:var(--red);font-weight:600}
 .chip.prep{background:var(--card2);border:1px solid var(--line);color:inherit;font-size:13px;padding:6px 10px;min-height:34px}
 .chip.prep.cast{text-decoration:line-through;opacity:.5}
+.gunbox{display:flex;flex-direction:column;gap:8px}
+.gunst{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;color:var(--gold)}.gunst.empty{color:var(--mute)}
+.bd{width:12px;height:12px;border-radius:50%;border:2px solid var(--gold);display:inline-block;flex:none}.bd.on{background:var(--gold)}.bd.sp{background:var(--blue);border-color:var(--blue)}
+.chip.ammo{background:var(--card2);border:1px solid var(--line);color:inherit;font-size:13px;padding:6px 10px;min-height:34px}
+.remind{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;border:1px solid var(--gold);background:var(--gold-bg)}
+.mitem{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:14px;border:1px solid var(--line);background:var(--card2)}
+.sprow{display:flex;gap:8px;align-items:center;padding-top:6px;border-top:1px solid var(--line)}
+.tag.warn{color:var(--gold);background:var(--gold-bg)}
 .itrules{max-height:36vh;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;background:var(--card2)}
 .itrules>*{flex-shrink:0}
 .ovb>*{flex-shrink:0} /* pop-ups scroll; nothing inside gets squeezed */
@@ -397,7 +405,7 @@ function stats(c){
  out.lores=c.lores.map(l=>({k:l.name,at:'int',r:l.rank,...mk(P(c,l.rank)+a.int,['check','skill','int'])}));
  if(c.spell.on){const sa=c.spell.attr;out.spAtk=mk(P(c,c.spell.rank)+a[sa],['check','atk',sa]);out.spDC=mk(10+P(c,c.spell.rank)+a[sa],['check',sa])}
  {const pr=spellProf(c);out.spG={};for(const [g,at] of [['innate','cha'],['x',(c.spell.x&&c.spell.x.attr)||'cha'],['focus',c.spell.on?c.spell.attr:'cha']])out.spG[g]={atk:mk(P(c,pr)+a[at],['check','atk',at]),dc:mk(10+P(c,pr)+a[at],['check',at]),at}}
- out.strikes=c.weapons.map(w=>{
+ out.strikes=c.weapons.map(w0=>{const g0=w0.mode==='melee'?gunOf(w0):null,w=g0&&g0.mu?meleeHalf(w0,g0.mu):w0;
   const at=w.attr==='fin'?(a.dex>a.str?'dex':'str'):w.attr;
   const wr=(w.rank===''||w.rank==null)?(c.prof[w.cat]||0):num(w.rank);
   const base=P(c,wr)+a[at]+num(w.pot);
@@ -759,7 +767,7 @@ function grantRows(c){const o=S.ov,q=norm(S.sq||''),x=c.spell.x;
 /* ---------- settings ---------- */
 function vSettings(c){const st=c.settings||{};const tog=(k,label,help)=>`<div class="row" style="justify-content:space-between;gap:12px"><div><b>${label}</b><div class="mute" style="font-size:13px">${help}</div></div><button class="pick" style="flex:none;min-width:64px" data-a="setTog" data-k="${k}" aria-pressed="${!!st[k]}">${st[k]?'On':'Off'}</button></div>`;
  return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Settings"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Settings</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
- <span class="lab">For ${esc(c.name)}</span>${tog('hideHero','Hide hero points','For groups that don\'t use hero points.')}
+ <span class="lab">For ${esc(c.name)}</span>${tog('hideHero','Hide hero points','For groups that don\'t use hero points.')}${tog('noAmmo','Don\'t count ammo','Normal bullets, bolts and arrows aren\'t used up. Special ammo still is.')}
  <div class="row" style="justify-content:space-between;gap:12px"><div><b>Fist Strike</b><div class="mute" style="font-size:13px">Punch: 1d4 bludgeoning, agile, finesse, nonlethal.</div></div>${hasUnarmed(c)?`<span class="mute" style="flex:none;font-size:14px">✓ Added</span>`:`<button class="btn line sm" style="flex:none" data-a="addFist">Add Fist Strike</button>`}</div>
  ${WL.ok?`<span class="lab" style="margin-top:6px">On this device</span><div class="row" style="justify-content:space-between;gap:12px"><div><b>Keep the screen on</b><div class="mute" style="font-size:13px">While Path-Doer is open. Also the sun button on Play.</div></div><button class="pick" style="flex:none;min-width:64px" data-a="wake" aria-pressed="${WL.on}">${WL.on?'On':'Off'}</button></div>`:''}</div></div>`}
 
@@ -769,8 +777,8 @@ function isPrepared(c){const C=casterOf(c.cls);return !!(c.spell.on&&C&&PREPARED
 const cantripRank=c=>Math.max(1,Math.ceil(c.level/2));
 function prepOf(c){if(!c.spell.prep||typeof c.spell.prep!=='object')c.spell.prep={};return c.spell.prep}
 function prepHasAny(c){const P=c.spell.prep||{};return Object.keys(P).some(r=>r>0&&(P[r]||[]).length)}
-function prepMax(c,r){const C=casterOf(c.cls)||{};return r==0?(C.pc||5)+(norm(c.cls)==='wizard'?1:0):((c.spell.slots[r]||{}).max||0)}
-function syncPrepUsed(c,r){const P=c.spell.prep||{},sl=c.spell.slots[r];if(sl&&P[r])sl.used=Math.min(sl.max,P[r].filter(x=>x.cast).length)}
+function prepMax(c,r){const C=casterOf(c.cls)||{};return r==0?(C.pc||5)+(norm(c.cls)==='wizard'?1:0)+(blending(c)&&blendOf(c).c?2:0):slotMax(c,r)}
+function syncPrepUsed(c,r){const P=c.spell.prep||{},sl=c.spell.slots[r];if(sl&&P[r])sl.used=Math.min(slotMax(c,r),P[r].filter(x=>x.cast).length)}
 function spEntry(x){return x.lib?LIB.byId[x.lib]:libFind(x.name,['spell'])}
 function spMeta(e){if(!e)return '';const m=Object.fromEntries(e.m||[]);return [m.Range&&('Range '+m.Range),m.Area,m.Targets,m.Defense,m.Duration&&(/sustained/i.test(m.Duration)?'sustained':m.Duration)].filter(Boolean).join(' · ')}
 const isSustained=e=>!!e&&/sustained/i.test(Object.fromEntries(e.m||[]).Duration||'');
@@ -780,6 +788,7 @@ function heightText(e,rank){if(!e||!e.d)return [];const out=[],base=e.l||1,re=/\
 function rankLabel(sp,e){return sp.g==='innate'?'Innate':sp.g==='focus'||(e&&e.c==='focus')?'Focus':sp.rank===0?'Cantrip':sp.g==='x'?'Archetype R'+sp.rank:'Rank '+sp.rank}
 /* what you can cast a spell with: list of {label, rank, off, use(c)} */
 function castOpts(c,t){const sp=t.sp,e=t.e;
+ if(t.item)return itemCastOpts(c,t);
  if(t.prep){const [r,ix]=t.prep,x=(prepOf(c)[r]||[])[ix];if(!x)return [];return [{label:r==0?'Cantrip at rank '+cantripRank(c):'Prepared rank '+r+' slot',rank:r==0?cantripRank(c):r,off:!!x.cast,why:'Already cast today',use(c){if(r>0){prepOf(c)[r][ix].cast=1;syncPrepUsed(c,r)}}}]}
  const i=t.i;
  if(sp.g==='innate'&&sp.per!=='will'&&sp.rank>0)return [{label:"Today's use",rank:sp.rank,off:!!sp.used,why:'Already used today',use(c){c.spell.list[i].used=1}}];
@@ -789,7 +798,7 @@ function castOpts(c,t){const sp=t.sp,e=t.e;
  if(isPrepared(c)&&prepHasAny(c)){const P=prepOf(c),o=[];for(const r of Object.keys(P).map(Number).filter(r=>r>0))(P[r]||[]).forEach((x,ix)=>{if((x.lib&&x.lib===sp.lib)||norm(x.name)===norm(sp.name))o.push({label:'Prepared rank '+r,rank:r,off:!!x.cast,why:'Already cast today',use(c){prepOf(c)[r][ix].cast=1;syncPrepUsed(c,r)}})});
   return o.length?o:[{label:'Not prepared today',rank:sp.rank,off:true,why:'Prepare it on Sheet › Spells first'}]}
  return Object.keys(c.spell.slots).map(Number).filter(r=>r>=sp.rank&&r>0&&c.spell.slots[r].max>0).sort((a,b)=>a-b).map(r=>{const sl=c.spell.slots[r],left=sl.max-sl.used;return {label:'Rank '+r+' · '+left+' left',rank:r,off:left<1,why:'No rank '+r+' slots left',use(c){c.spell.slots[r].used=Math.min(c.spell.slots[r].max,c.spell.slots[r].used+1)}}})}
-function castTarget(c){const o=S.ov.cast;if(o.prep){const [r,ix]=o.prep,x=(prepOf(c)[r]||[])[ix];if(!x)return null;return {prep:o.prep,sp:{name:x.name,lib:x.lib,rank:r},e:spEntry(x)}}
+function castTarget(c){const o=S.ov.cast;if(o.item){const it=c.items.find(i=>i.id===o.item),sp=it&&itemSpellAt(it,o.k);if(!sp)return null;return {item:o.item,k:o.k,sp:{name:sp.name,lib:sp.lib,rank:sp.rank},e:spEntry(sp)}}if(o.prep){const [r,ix]=o.prep,x=(prepOf(c)[r]||[])[ix];if(!x)return null;return {prep:o.prep,sp:{name:x.name,lib:x.lib,rank:r},e:spEntry(x)}}
  const sp=c.spell.list[o.i];return sp?{i:o.i,sp,e:spEntry(sp)}:null}
 function vCast(c){const t=castTarget(c);if(!t)return '';const e=t.e,opts=castOpts(c,t);
  let sel=S.ov.sel;if(sel==null||!opts[sel]||opts[sel].off){sel=opts.findIndex(o=>!o.off);if(sel<0)sel=0}S.ov.sel=sel;
@@ -805,13 +814,18 @@ function vPlaySpells(c,s){const L=c.spell.list.map((sp,i)=>[sp,i]),pins=L.filter
  let h=`<section class="card" style="gap:10px"><div class="row" style="justify-content:space-between;gap:8px"><span class="lab">Spells</span>${c.spell.on?`<span style="font-size:14px">Attack <b>${sg(s.spAtk.v)}</b> · DC <b>${s.spDC.v}</b></span>`:''}</div>`;
  if(S.lastCast&&S.lastCast.cid===c.id)h+=`<button class="btn line sm" style="align-self:flex-start" data-a="castUndo">Undo: ${esc(S.lastCast.name)}</button>`;
  // class slots
- if(c.spell.on){const ranks=Object.keys(c.spell.slots).map(Number).filter(r=>r>0&&c.spell.slots[r].max>0).sort((a,b)=>a-b),P=c.spell.prep||{},prep=isPrepared(c)&&prepHasAny(c);
+ if(c.spell.on){const prep=isPrepared(c)&&prepHasAny(c),ranks=prep?slotRanks(c):Object.keys(c.spell.slots).map(Number).filter(r=>r>0&&c.spell.slots[r].max>0).sort((a,b)=>a-b),P=c.spell.prep||{};
   if(prep&&(P[0]||[]).length)h+=`<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center"><span style="width:58px;font-weight:600;font-size:14px">Cantrips</span>${P[0].map((x,ix)=>`<button class="chip prep" data-a="castPrep" data-r="0" data-x="${ix}">${esc(x.name)}</button>`).join('')}</div>`;
   for(const r of ranks){const sl=c.spell.slots[r];
-   if(prep){const xs=P[r]||[];h+=`<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center"><span style="width:58px;font-weight:600;font-size:14px">Rank ${r}</span>${xs.map((x,ix)=>`<button class="chip prep ${x.cast?'cast':''}" data-a="castPrep" data-r="${r}" data-x="${ix}" aria-label="${esc(x.name)}${x.cast?' (cast)':''}">${esc(x.name)}</button>`).join('')}${xs.length<sl.max?`<span class="mute" style="font-size:12px">${sl.max-xs.length} empty</span>`:''}</div>`}
+   if(prep){const xs=P[r]||[];h+=`<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center"><span style="width:58px;font-weight:600;font-size:14px">Rank ${r}</span>${xs.map((x,ix)=>`<button class="chip prep ${x.cast?'cast':''}" data-a="castPrep" data-r="${r}" data-x="${ix}" aria-label="${esc(x.name)}${x.cast?' (cast)':''}">${esc(x.name)}</button>`).join('')}${xs.length<slotMax(c,r)?`<span class="mute" style="font-size:12px">${slotMax(c,r)-xs.length} empty</span>`:''}</div>`}
    else{let d='';for(let k=0;k<sl.max;k++)d+=`<button class="dot ${k<sl.max-sl.used?'on':''}" data-a="slot" data-r="${r}" data-i="${k}" aria-label="Rank ${r} slot ${k+1}"></button>`;h+=`<div class="row" style="justify-content:space-between"><span style="width:58px;font-weight:600;font-size:14px">Rank ${r}</span><div class="dots" style="flex:1">${d}</div><span class="mute" style="font-size:12px">${sl.max-sl.used}/${sl.max}</span></div>`}}}
  // archetype slots and innate uses
  const ai=archInfo(c);if(ai){const ar=Object.keys(ai.slots).map(Number);if(ar.length)h+=`<div class="row" style="justify-content:space-between"><span style="font-size:14px"><b>${esc(ai.x.of)}</b> slots</span><div class="dots" style="flex:1;justify-content:flex-end">${ar.map(r=>`<button class="dot ${(ai.x.used||{})[r]?'':'on'}" data-a="archSlot" data-r="${r}" aria-label="Archetype rank ${r} slot"></button>`).join('')}</div><span class="mute" style="font-size:12px;margin-left:8px">R${ar.join(', R')}</span></div>`}
+ if(isPrepared(c)&&prepHasAny(c)){const th=thesisOf(c),b=[];
+  if(hasBond(c))b.push(`<div class="row" style="justify-content:space-between;gap:8px;align-items:center"><div style="min-width:0"><b style="font-size:14px">${drainName(c)}</b> <span style="color:var(--gold);font-size:12px">◇</span><div class="mute" style="font-size:12px">Once per day: cast a spell you already cast again</div></div><button class="btn ${c.spell.drained?'line':'gold'} sm" style="flex:none" data-a="drainOpen" ${c.spell.drained?'disabled':''}>${c.spell.drained?'Used today':'Use'}</button></div>`);
+  if(th==='Spell Substitution')b.push(`<button class="btn line sm" style="align-self:flex-start" data-a="substOpen">Swap a prepared spell (10 min)</button>`);
+  if(th==='Experimental Spellshaping'&&c.spell.dailyFeat&&LIB.byId[c.spell.dailyFeat])b.push(`<button class="pick sm" style="align-self:flex-start" data-a="libOpen" data-id="${c.spell.dailyFeat}">Spellshape feat today: ${esc(LIB.byId[c.spell.dailyFeat].n)}</button>`);
+  if(b.length)h+=`<div style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--line)">${b.join('')}</div>`}
  const inn=c.spell.list.filter(x=>x.g==='innate'&&x.per!=='will'&&x.rank>0);
  if(inn.length)h+=`<div style="font-size:14px">Innate: <b>${inn.filter(x=>!x.used).length}/${inn.length}</b> left today</div>`;
  // pinned spells
@@ -823,8 +837,8 @@ function vPlaySpells(c,s){const L=c.spell.list.map((sp,i)=>[sp,i]),pins=L.filter
  return h}
 
 /* ---------- preparing spells ---------- */
-function vPrepare(c){const P=prepOf(c),ranks=[0].concat(Object.keys(c.spell.slots).map(Number).filter(r=>r>0&&c.spell.slots[r].max>0).sort((a,b)=>a-b));
- let h=`<section class="card" style="gap:8px"><div><span class="lab">Prepared today</span><div class="mute" style="font-size:13px">Put spells in your slots during your daily preparations. Play shows them, and Cast crosses them off. They stay prepared until you change them.</div></div>`;
+function vPrepare(c){const P=prepOf(c),ranks=[0].concat(slotRanks(c));
+ let h=vThesis(c)+`<section class="card" style="gap:8px"><div><span class="lab">Prepared today</span><div class="mute" style="font-size:13px">Put spells in your slots during your daily preparations. Play shows them, and Cast crosses them off. They stay prepared until you change them.</div></div>`;
  for(const r of ranks){const xs=P[r]||[],mx=prepMax(c,r);
   h+=`<div style="display:flex;flex-direction:column;gap:6px;padding-top:6px;border-top:1px solid var(--line)"><div class="row" style="justify-content:space-between"><b style="font-size:14px">${r?'Rank '+r:'Cantrips'}</b><span class="mute" style="font-size:12px">${xs.length} of ${mx}</span></div><div class="row" style="flex-wrap:wrap;gap:6px">${xs.map((x,ix)=>`<span class="chip prep ${x.cast?'cast':''}" style="display:inline-flex;gap:6px;align-items:center">${esc(x.name)}<button data-a="prepRm" data-r="${r}" data-x="${ix}" aria-label="Remove ${esc(x.name)} from rank ${r}" style="display:flex">${ICON.x}</button></span>`).join('')}${xs.length<mx?`<button class="btn line sm" data-a="prepAdd" data-r="${r}">+ Prepare</button>`:''}</div></div>`}
  return h+'</section>'}
@@ -862,9 +876,9 @@ function vRest(c){const s=stats(c),hp=c.hp??s.maxHP,gain=Math.max(1,c.attrs.con)
  <div class="row" style="justify-content:space-between;gap:12px"><span style="font-size:14px">Heal to full instead (for example after Treat Wounds)</span><button class="pick" style="flex:none;min-width:64px" data-a="restFull" aria-pressed="${full}">${full?'On':'Off'}</button></div>
  <div class="row" style="gap:8px"><button class="btn line" style="flex:1" data-a="closeOv">Cancel</button><button class="btn gold" style="flex:1" data-a="restGo">Rest</button></div></div></div>`}
 /* ---------- add gear from the library ---------- */
-const IPCATS=[['','All'],['Weapon','Weapons'],['Armor','Armor'],['Shield','Shields'],['Consumable','Consumables'],['Gear','Gear'],['other','Other']];
+const IPCATS=[['','All'],['Weapon','Weapons'],['Armor','Armor'],['Shield','Shields'],['Ammunition','Ammunition'],['Consumable','Consumables'],['Gear','Gear'],['other','Other']];
 function itemPickRows(c){if(!LIB.ready)return '<div class="card mute">Loading the library…</div>';const q=norm(S.iq||''),k=S.ov.cat||'';
- const list=LIB.all.filter(e=>e.k==='item'&&(!k||(k==='other'?!['Weapon','Armor','Shield','Consumable','Gear'].includes(e.c):e.c===k))&&(!q||e._n.includes(q)||e._w.some(w=>w.startsWith(q))))
+ const list=LIB.all.filter(e=>e.k==='item'&&(!k||(k==='other'?!['Weapon','Armor','Shield','Ammunition','Consumable','Gear'].includes(e.c):e.c===k))&&(!q||e._n.includes(q)||e._w.some(w=>w.startsWith(q))))
   .sort((a,b)=>(q?(b._n.startsWith(q)?1:0)-(a._n.startsWith(q)?1:0):0)||(a.r?1:0)-(b.r?1:0)||(a.l||0)-(b.l||0)||a.n.localeCompare(b.n)).slice(0,100);
  return list.map(e=>{const m=Object.fromEntries(e.m||[]);return `<button class="lrow" data-a="ipPick" data-id="${e.i}"><div style="flex:1;min-width:0"><div class="row" style="gap:6px;align-items:baseline;flex-wrap:wrap"><b>${esc(e.n)}</b><span class="mute" style="font-size:12px">${esc(e.c||'Item')}${e.l?' · level '+e.l:''}${m.Price?' · '+esc(m.Price):''}${e.b?' · Bulk '+esc(e.b):''}</span>${e.r?`<span class="mute" style="font-size:11px">${cap(e.r)}</span>`:''}</div><div class="snip">${esc(plain(e.d,100))}</div></div></button>`}).join('')||'<div class="card mute">Nothing found. Add it as a custom item below.</div>'}
 function vItemPick(c){const sec=c.sections.find(x=>x.id===S.ov.sec);
@@ -992,11 +1006,197 @@ function vChar(c){
  for(const x of Object.values(S.chars).filter(x=>!x.draft).sort((a,b)=>a.name.localeCompare(b.name))){const [bg,fg]=avc(x.id);side+=`<button class="sbtn" data-a="open" data-id="${esc(x.id)}" aria-current="${x.id===c.id}"><span class="av" style="width:36px;height:36px;border-radius:10px;font-size:13px;background:${bg};color:${fg}">${esc(initials(x.name))}</span><span><span style="display:block;font-weight:600;font-size:14px">${esc(x.name)}</span><span class="mute" style="font-size:12px">${esc(x.cls)} ${x.level}</span></span></button>`}
  side+=`<button class="btn dash sm" style="margin-top:6px" data-a="toList">All characters</button><div style="flex:1"></div><div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:2px">${tabs.map(([k,l])=>`<button class="snav" data-a="tab" data-v="${k}" ${S.tab===k?'aria-current="page"':''}>${l}</button>`).join('')}<button class="snav" data-a="lvOpen" ${c.level>=20&&!c.lvl?'disabled':''}>${c.lvl?'Continue level-up':'Level up'}</button><button class="snav" data-a="edit">Edit character</button></div>`;
  const body=S.tab==='play'?vPlay(c,s):S.tab==='sheet'?vSheet(c,s):vRules(c,false);
- if(S.tab==='sheet'||(S.tab==='play'&&c&&((c.pinAct||[]).length||c.spell.list.length)))loadLib();
+ if(S.tab==='sheet'||(S.tab==='play'&&c))loadLib();
  return `<div class="shell ${wide?'wide':''}"><aside class="side">${side}</aside><main class="main">${topBar(c,s)}${body}</main>${wide?`<aside class="rules-side">${vRules(c,true)}</aside>`:''}</div>
  <nav class="nav">${tabs.map(([k,l])=>`<button data-a="tab" data-v="${k}" ${S.tab===k?'aria-current="page"':''}>${ICON[k]}${l}</button>`).join('')}</nav>`;
 }
 function modNote(m){return m.why.join(', ')}
+/* ---------- guns, ammo and combination weapons ----------
+   on a weapon: lib (library id), rl (reload: '0', '1' …), mu (melee half of a combination weapon),
+   mode ('melee' while a combination weapon is used in melee), load (one entry per barrel: null = empty,
+   '' = normal ammo, item id = special ammo), ammo (what goes in at the next reload: '' normal or an item id) */
+function wLib(w){if(!LIB.ready)return null;const e=w.lib&&LIB.byId[w.lib];if(e&&e.w)return e;const m=libFind(w.name,['item']);return m&&m.w&&m._n===norm(w.name)?m:null}
+function gunOf(w){if(!w||w.cat==='unarmed')return null;const e=wLib(w),lw=(e&&e.w)||{};
+ let r=w.rl!=null&&/^\d+$/.test(String(w.rl).trim())?String(w.rl).trim():lw.rl;const mu=w.mu||lw.mu||null;
+ if((r==null||r==='')&&!mu)return null;
+ const ct=((e&&e.tr)||[]).find(t=>/^capacity-\d+$/.test(t));
+ return {rl:(r==null||r==='')?null:num(r),cap:Math.max(1,num(w.cap)||(ct?num(ct.split('-')[1]):1)),mu,fusion:!!mu&&(mu.tr||[]).includes('critical-fusion'),e}}
+const needsLoad=g=>!!g&&g.rl!=null&&g.rl>=1; // reload 0 (bows, slings): drawing and firing are one action
+function loadView(w,g){const n=g.cap;return Array.isArray(w.load)&&w.load.length===n?w.load:Array(n).fill('')}
+function loadArr(w,g){w.load=loadView(w,g).slice();return w.load}
+function meleeHalf(w,mu){const tr=mu.tr||[];return Object.assign({},w,{attr:tr.includes('finesse')?'fin':'str',die:mu.die||'d4',dtype:mu.dt||'',dmgAttr:'str',agile:tr.includes('agile'),traits:['Melee',...tr.filter(t=>!['agile','finesse'].includes(t)).map(t=>cap(t.replace(/-/g,' ')))].join(' · ')})}
+const AMMO_RE=/\b(rounds?|bullets?|bolts?|arrows?|darts?|shots?|ammunition|cartridges?|pellets?|magazines?)\b/i;
+function ammoKind(it){const e=it.lib&&LIB.ready&&LIB.byId[it.lib];if(e){if(e.am)return e.am.basic?'n':'s';return e.c==='Ammunition'?'s':null}
+ const n=String(it.name||'').trim();if(!AMMO_RE.test(n))return null;return /^(rounds?|bullets?|bolts?|arrows?|sling bullets?|blowgun darts?|cartridges?)( \(.*\))?$/i.test(n)?'n':'s'}
+function ammoWord(w){const e=wLib(w),g=e?(Object.fromEntries(e.m||[]).Group||'').toLowerCase():'';
+ return g==='firearm'?/round|bullet|shot|cartridge|pellet|magazine/i:g==='crossbow'?/bolt|magazine/i:g==='bow'?/arrow/i:g==='sling'?/sling|bullet|stone/i:g==='dart'?/dart/i:null}
+function ammoFits(w,it){const re=ammoWord(w);if(!re)return true;const e=it.lib&&LIB.ready&&LIB.byId[it.lib];
+ if(e&&!(e.am&&e.am.basic)){const m=/\*\*Ammunition\*\*\s*([^\n]+)/.exec(e.d||'');if(m)return /\bany\b/i.test(m[1])||re.test(m[1])}return re.test(it.name||'')}
+const noAmmo=c=>!!(c.settings||{}).noAmmo;
+function normalAmmo(c,w){return c.items.filter(i=>ammoKind(i)==='n'&&ammoFits(w,i))}
+function specialAmmo(c,w){return c.items.filter(i=>ammoKind(i)==='s'&&ammoFits(w,i))}
+function ammoName(c,k){if(!k)return 'normal ammo';const it=c.items.find(i=>i.id===k);return it?it.name:'special ammo'}
+function ammoLabel(c,w){const it=w.ammo&&c.items.find(x=>x.id===w.ammo);if(it)return it.name+' · '+num(it.qty,1);
+ if(noAmmo(c))return 'Normal ammo';return 'Normal ammo · '+normalAmmo(c,w).reduce((a,i)=>a+num(i.qty,1),0)}
+/* take one round from your gear: '' = normal ammo (free with Don't count ammo), or a special ammo item id */
+function takeAmmo(c,w,k){if(k){const it=c.items.find(i=>i.id===k);if(!it||num(it.qty,1)<1)return 'none';it.qty=num(it.qty,1)-1;return ''}
+ if(noAmmo(c))return '';const it=normalAmmo(c,w).find(i=>num(i.qty,1)>0);if(!it)return 'out';it.qty=num(it.qty,1)-1;return ''}
+function softSpend(c,n){if(!n)return '';return spendActions(c,n)?` (${n} action${n>1?'s':''})`:' (no actions left to mark)'}
+const OUT_OF_AMMO="Out of ammo. Add some in Gear, or turn on Don't count ammo in Settings";
+function gunRow(c,w,i){const g=gunOf(w);if(!g)return '';const melee=!!g.mu&&w.mode==='melee',nl=needsLoad(g);let h='';
+ if(g.mu)h+=`<div class="row" style="gap:6px;align-items:center"><div class="kinds" role="group" aria-label="Use ${esc(w.name)} as" style="flex:none"><button class="pick sm" data-a="gunMode" data-i="${i}" data-v="ranged" aria-pressed="${!melee}">Gun</button><button class="pick sm" data-a="gunMode" data-i="${i}" data-v="melee" aria-pressed="${melee}">Melee</button></div><span class="mute" style="font-size:12px">Switching is 1 action</span></div>`;
+ let st='',loaded=0;
+ if(nl){const L=loadView(w,g);loaded=L.filter(x=>x!==null).length;const sp=[...new Set(L.filter(x=>x))].map(k=>ammoName(c,k));
+  st=`<span class="gunst ${loaded?'':'empty'}">${L.map(x=>`<span class="bd ${x===null?'':x?'sp':'on'}"></span>`).join('')}<span>${loaded?(g.cap>1?loaded+' of '+g.cap+' loaded':'Loaded'):'Empty'}${sp.length?': '+esc(sp.join(', ')):''}</span></span>`}
+ h+=`<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">${st}<button class="chip ammo" data-a="ammoOpen" data-i="${i}" aria-label="Ammo for ${esc(w.name)}: ${esc(ammoLabel(c,w))}">${esc(ammoLabel(c,w))} ▾</button></div>`;
+ const b=[];
+ if(!melee)b.push(`<button class="btn ${nl&&!loaded?'line':'gold'} sm" data-a="gunShoot" data-i="${i}" ${nl&&!loaded?'disabled':''}>Shoot</button>`);
+ if(nl){const full=loaded>=g.cap;b.push(`<button class="btn line sm" data-a="gunReload" data-i="${i}" ${full?'disabled':''}>Reload ${'◆'.repeat(Math.min(3,g.rl))}</button>`);
+  const wr=wayOf(c),wp=wr&&wayParts(wr);if(wp&&wp.reload&&wp.reload.e)b.push(`<button class="btn line sm" data-a="gunWay" data-i="${i}" ${full?'disabled':''}>${esc(wp.reload.n)} ${ACTXT[wp.reload.e.a]||''}</button>`)}
+ if(b.length)h+=`<div class="row" style="gap:6px;flex-wrap:wrap">${b.join('')}</div>`;
+ if(melee&&g.fusion&&loaded)h+=`<div class="mute" style="font-size:12px">Critical fusion: the gun is loaded, so on a critical hit you can fire it for its effect.</div>`;
+ return `<div class="gunbox">${h}</div>`}
+function vAmmo(c){const w=c.weapons[S.ov.ammo];if(!w)return '';const sel=w.ammo||'',N=normalAmmo(c,w),SP=specialAmmo(c,w),nn=N.reduce((a,i)=>a+num(i.qty,1),0);
+ const row=(k,name,sub,on)=>`<div class="item" style="align-items:center"><div style="flex:1;min-width:0"><b>${esc(name)}</b><div class="mute" style="font-size:12px">${esc(sub)}</div></div><button class="pick sm" style="flex:none" data-a="ammoSel" data-v="${esc(k)}" aria-pressed="${on}">${on?'In use':'Use'}</button></div>`;
+ let h=`<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Ammo for ${esc(w.name)}"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Ammo for ${esc(w.name)}</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
+ <div class="mute" style="font-size:13px">Pick what you load next. Special ammo goes back to normal when it runs out.</div>`;
+ h+=row('','Normal ammo',noAmmo(c)?"Not counted (Don't count ammo is on)":nn?nn+' in your gear':'None in your gear',!sel);
+ for(const it of SP){const e=it.lib&&LIB.byId[it.lib];h+=row(it.id,it.name,num(it.qty,1)+' left'+(e?' · '+plain(e.d.replace(/^\*\*Ammunition\*\*[^\n]*\n+/,''),90):''),sel===it.id)}
+ if(!SP.length)h+=`<div class="mute" style="font-size:13px">No special ammo for this weapon in your gear yet.</div>`;
+ return h+`<button class="btn line" data-a="ammoAdd">+ Add ammo from the library</button></div></div>`}
+/* ---------- gunslinger: Way, slinger's reload and deeds ---------- */
+function waysAll(){return LIB.ready?LIB.all.filter(e=>e.k==='feature'&&/^Way of the /.test(e.n)&&/\*\*Deeds\*\*/.test(e.d||'')):[]}
+function wayOf(c){if(!LIB.ready)return null;const ch=(c.choice||{}).way;if(ch&&LIB.byId[ch])return LIB.byId[ch];
+ for(const f of c.feats||[]){const n=(f.lib&&LIB.byId[f.lib]?LIB.byId[f.lib].n:f.name)||'';if(/^Way of the /i.test(n)){const e=waysAll().find(x=>norm(x.n)===norm(n));if(e)return e}}return null}
+const isGunslinger=c=>norm(c.cls)==='gunslinger'||!!wayOf(c);
+function wayParts(e){if(e._wp)return e._wp;const d=e.d||'',rl=(/\*\*Slinger's Reload\*\*\s*([^\n]+)/.exec(d)||[])[1],dd=(/\*\*Deeds\*\*\s*([^\n]+)/.exec(d)||[])[1]||'';
+ const find=n=>LIB.all.find(x=>['action','feat','feature'].includes(x.k)&&norm(x.n)===norm(n));const deeds=[];
+ for(const [lab,lv] of [['Initial',1],['Advanced',9],['Greater',15]]){const m=new RegExp(lab+'\\s+([^;]+)').exec(dd);if(m){const n=m[1].trim();deeds.push({n,lv,lab,e:find(n)})}}
+ return e._wp={reload:rl?{n:rl.trim(),e:find(rl.trim())}:null,deeds}}
+function vGunslinger(c){const way=wayOf(c),cb=c.combat;
+ let h=`<section class="card" style="gap:10px"><div class="row" style="justify-content:space-between;gap:8px"><span class="lab">Gunslinger</span>${way?`<span class="chip" style="background:var(--gold-bg);color:var(--gold)">${esc(way.n)}</span>`:''}</div>`;
+ if(!LIB.ready)return h+`<div class="mute">Loading the library…</div></section>`;
+ if(!way){const W=waysAll();return h+`<div class="mute" style="font-size:14px">Which Way do you follow? It sets your reload move and deeds.</div><div class="row" style="flex-wrap:wrap;gap:6px">${W.map(e=>`<button class="pick sm" data-a="wayPick" data-id="${e.i}">${esc(e.n.replace(/^Way of the /,''))}</button>`).join('')}</div></section>`}
+ const wp=wayParts(way),first=wp.deeds.find(d=>d.lv===1);
+ if(first&&first.e&&cb.round===1&&!cb.used.some(Boolean))h+=`<div class="remind"><div style="flex:1;min-width:0"><b>When you roll initiative: ${esc(first.n)}</b><div style="font-size:13px">${esc(plain(first.e.d,170))}</div></div><button class="btn line sm" style="flex:none" data-a="libOpen" data-id="${first.e.i}">Rule</button></div>`;
+ const chips=[];if(wp.reload&&wp.reload.e)chips.push(`<button class="pick sm" data-a="libOpen" data-id="${wp.reload.e.i}">Reload move: ${esc(wp.reload.n)}</button>`);
+ for(const d of wp.deeds)if(d.lv<=c.level&&d.e)chips.push(`<button class="pick sm" data-a="libOpen" data-id="${d.e.i}">${esc(d.lab)} deed: ${esc(d.n)}</button>`);
+ h+=`<div class="row" style="flex-wrap:wrap;gap:6px">${chips.join('')}</div>`;
+ if((c.choice||{}).way)h+=`<button class="mute" style="align-self:flex-start;font-size:13px" data-a="wayChange">Change Way</button>`;
+ return h+'</section>'}
+function gunLoad(e,move){const c=cur(),w=c.weapons[num(e.dataset.i)],g=gunOf(w);if(!g||!needsLoad(g))return;const L=loadArr(w,g),slot=L.indexOf(null);if(slot<0)return toast('Already fully loaded');
+ let k=w.ammo||'',note='';
+ if(k){const it=c.items.find(i=>i.id===k);if(!it||num(it.qty,1)<1){note=' · no '+(it?it.name:'special ammo')+' left, so normal ammo';w.ammo='';k=''}}
+ if(takeAmmo(c,w,k)==='out')return toast(OUT_OF_AMMO);
+ L[slot]=k;const t=softSpend(c,move?(ACOST[move.e.a]||1):g.rl);save(c);
+ toast((move?move.n+': ':'')+w.name+' loaded'+(k?' with '+ammoName(c,k):'')+t+note)}
+/* ---------- wizard: thesis, Drain Bonded Item, Spell Blending ---------- */
+const THESES=['Staff Nexus','Spell Substitution','Spell Blending','Experimental Spellshaping','Improved Familiar Attunement'];
+const isWizard=c=>norm(c.cls)==='wizard';
+function thesisOf(c){const ch=(c.choice||{}).thesis;if(ch)return ch;for(const f of c.feats||[]){const n=(f.lib&&LIB.ready&&LIB.byId[f.lib]?LIB.byId[f.lib].n:f.name)||'';const t=THESES.find(x=>norm(x)===norm(n));if(t)return t}return ''}
+function hasBond(c){return isWizard(c)||(c.feats||[]).some(f=>/^(Arcane Bond|Drain Bonded Item)$/i.test(f.name||''))}
+const drainName=c=>thesisOf(c)==='Improved Familiar Attunement'?'Drain Familiar':'Drain Bonded Item';
+function blendOf(c){const b=c.spell.blend;return b&&typeof b==='object'?{t:b.t||[],c:num(b.c)}:{t:[],c:0}}
+const blending=c=>thesisOf(c)==='Spell Blending'&&isPrepared(c);
+function slotMax(c,r){const sl=c.spell.slots[r];let m=sl?num(sl.max):0;if(!blending(c))return m;const b=blendOf(c);for(const [f,t] of b.t){if(f==r)m-=2;if(t==r)m+=1}if(b.c==r)m-=1;return Math.max(0,m)}
+function slotRanks(c){const s=new Set(Object.keys(c.spell.slots).map(Number));if(blending(c))for(const [,t] of blendOf(c).t)s.add(t);return [...s].filter(r=>r>0&&slotMax(c,r)>0).sort((a,b)=>a-b)}
+function trimPrep(c){const P=prepOf(c);for(const r in P){if(r==0)continue;const mx=slotMax(c,num(r));if((P[r]||[]).length>mx)P[r]=P[r].slice(0,mx);syncPrepUsed(c,num(r))}if((P[0]||[]).length>prepMax(c,0))P[0]=P[0].slice(0,prepMax(c,0))}
+function vThesis(c){if(!isWizard(c))return '';const t=thesisOf(c),ch=(c.choice||{}).thesis;
+ let h=`<section class="card" style="gap:8px"><div class="row" style="justify-content:space-between;gap:8px"><span class="lab">Arcane thesis</span>${t?`<span style="font-weight:600">${esc(t)}</span>`:''}</div>`;
+ if(!t)return h+`<div class="mute" style="font-size:13px">Which thesis did your wizard write? Path-Doer adds what it changes.</div><div class="row" style="flex-wrap:wrap;gap:6px">${THESES.map(x=>`<button class="pick sm" data-a="thesisPick" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div></section>`;
+ const help={'Staff Nexus':'Your makeshift staff sits under Magic items on Play. When you prepare a staff you can give up '+(c.level>=8?'two spells':'one spell')+' for extra charges.',
+  'Spell Substitution':'On Play, "Swap a prepared spell" empties a slot and lets you prepare another spell from your spellbook (10 minutes).',
+  'Spell Blending':'Trade spell slots below. The slots on Play follow your trades.',
+  'Experimental Spellshaping':c.level>=4?'Pick today\'s spellshape feat below. It shows on Play until you change it.':'You gain one 1st-level spellshape feat. From level 4 you also pick one each day here.',
+  'Improved Familiar Attunement':'Your familiar holds your bond, so Play shows Drain Familiar instead of Drain Bonded Item. Your familiar gets extra abilities.'}[t];
+ h+=`<div class="mute" style="font-size:13px">${esc(help||'')}</div>`;
+ if(t==='Spell Blending'&&isPrepared(c)){const b=blendOf(c);
+  h+=`<div class="row" style="flex-wrap:wrap;gap:6px">${b.t.map(([f,to],k)=>`<span class="chip" style="display:inline-flex;gap:6px;align-items:center">2 rank ${f} → 1 rank ${to}<button data-a="blendRm" data-k="${k}" aria-label="Undo this trade" style="display:flex">${ICON.x}</button></span>`).join('')}${b.c?`<span class="chip" style="display:inline-flex;gap:6px;align-items:center">1 rank ${b.c} → 2 cantrips<button data-a="blendRm" data-k="c" aria-label="Undo this trade" style="display:flex">${ICON.x}</button></span>`:''}</div>
+  <button class="btn line sm" style="align-self:flex-start" data-a="blendOpen">+ Trade slots</button>`}
+ if(t==='Experimental Spellshaping'&&c.level>=4){const F=LIB.ready?LIB.all.filter(e=>e.k==='feat'&&(e.tr||[]).includes('spellshape')&&(e.tr||[]).includes('wizard')&&(e.l||1)<=Math.floor(c.level/2)):[];
+  h+=`<div class="row" style="flex-wrap:wrap;gap:6px">${F.map(e=>`<button class="pick sm" data-a="dailyFeat" data-id="${e.i}" aria-pressed="${c.spell.dailyFeat===e.i}">${esc(e.n)}</button>`).join('')||'<span class="mute">Loading the library…</span>'}</div>`}
+ if(ch)h+=`<button class="mute" style="align-self:flex-start;font-size:13px" data-a="thesisChange">Change thesis</button>`;
+ return h+'</section>'}
+function vBlend(c){const b=blendOf(c),o=S.ov,top=maxRank(c.cls,c.level),used=new Set(b.t.map(x=>x[1]));
+ const from=slotRanks(c).filter(r=>slotMax(c,r)>=2),to=o.from?[o.from+1,o.from+2].filter(r=>r<=top&&!used.has(r)):[];
+ return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Spell Blending"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Spell Blending</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
+ <span class="lab">Give up two slots of rank</span><div class="row" style="flex-wrap:wrap;gap:6px">${from.map(r=>`<button class="pick sm" data-a="blendFrom" data-v="${r}" aria-pressed="${o.from===r}">Rank ${r}</button>`).join('')||'<span class="mute">You need 2 slots of the same rank.</span>'}</div>
+ ${o.from?`<span class="lab">For one slot of rank</span><div class="row" style="flex-wrap:wrap;gap:6px">${to.map(r=>`<button class="pick sm" data-a="blendTo" data-v="${r}">Rank ${r}</button>`).join('')||'<span class="mute">No higher rank left: each bonus slot must be a different rank you can cast.</span>'}</div>`:''}
+ ${b.c?'':`<span class="lab" style="margin-top:6px">Or trade one slot for 2 extra cantrips</span><div class="row" style="flex-wrap:wrap;gap:6px">${slotRanks(c).map(r=>`<button class="pick sm" data-a="blendCan" data-v="${r}">Rank ${r} slot</button>`).join('')}</div>`}</div></div>`}
+function vDrain(c){const P=prepOf(c),L=[];for(const r of Object.keys(P).map(Number).filter(r=>r>0))(P[r]||[]).forEach((x,ix)=>{if(x.cast)L.push([r,ix,x])});
+ return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="${drainName(c)}"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">${drainName(c)}</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
+ <div class="mute" style="font-size:13px">Free action, once per day. Pick a spell you prepared and already cast today: you can cast it again this turn without a slot.</div>
+ ${L.length?L.map(([r,ix,x])=>`<button class="item" style="text-align:left" data-a="drainGo" data-r="${r}" data-x="${ix}"><div style="flex:1"><b>${esc(x.name)}</b> <span class="mute" style="font-size:12px">rank ${r}</span></div></button>`).join(''):'<div class="mute">You haven\'t cast a prepared spell yet today.</div>'}</div></div>`}
+function vSubst(c){const P=prepOf(c),L=[];for(const r of Object.keys(P).map(Number).filter(r=>r>0))(P[r]||[]).forEach((x,ix)=>{if(!x.cast)L.push([r,ix,x])});
+ return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Swap a prepared spell"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Swap a prepared spell</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
+ <div class="mute" style="font-size:13px">Spell Substitution: 10 minutes. If you're interrupted, the old spell stays prepared.</div>
+ ${L.length?L.map(([r,ix,x])=>`<button class="item" style="text-align:left" data-a="substGo" data-r="${r}" data-x="${ix}"><div style="flex:1"><b>${esc(x.name)}</b> <span class="mute" style="font-size:12px">rank ${r}</span></div><span class="mute" style="font-size:13px">Swap ›</span></button>`).join(''):'<div class="mute">No prepared spells left to swap.</div>'}</div></div>`}
+/* ---------- magic items: staves, wands, scrolls ----------
+   staff: it.charges {cur,max} after preparing; makeshift staff (Staff Nexus): it.makeshift, it.staff.spells [{name,lib,rank}]
+   wand: it.used, it.oc (overcharged today), it.broken; wand or scroll of a chosen spell: it.spell {name,lib} */
+const ORD=/(\d+)(?:st|nd|rd|th)[- ]rank/i;
+function magicKind(it){const e=it.lib&&LIB.ready&&LIB.byId[it.lib];if(it.makeshift)return 'staff';
+ if(e){const tr=e.tr||[];if(tr.includes('staff')&&staffSpells(it).length)return 'staff';if(e.c==='Consumable'&&e.c2==='wand'&&tr.includes('wand'))return 'wand';if(e.c==='Consumable'&&e.c2==='scroll')return 'scroll';return null}
+ const n=it.name||'';return /^staff of /i.test(n)&&it.staff?'staff':/^(magic )?wand (of|\()/i.test(n)?'wand':/^scroll (of|\()/i.test(n)?'scroll':null}
+function staffSpells(it){if(it.staff&&Array.isArray(it.staff.spells))return it.staff.spells;const e=it.lib&&LIB.ready&&LIB.byId[it.lib];if(!e)return [];if(e._ss)return e._ss;
+ const out=[],re=/\*\*(Cantrip|\d+(?:st|nd|rd|th))\*\*\s*([^\n]+)/g;let m;
+ while((m=re.exec(e.d||''))){const r=m[1]==='Cantrip'?0:num(m[1]);for(const n of m[2].split(/,\s*/)){const nm=n.replace(/\*+/g,'').trim();if(!nm)continue;const s=libFind(nm,['spell']);out.push({name:s?s.n:nm,lib:s?s.i:undefined,rank:r})}}
+ return e._ss=out}
+function itemRank(it){const e=it.lib&&LIB.ready&&LIB.byId[it.lib];const m=ORD.exec(e?e.n:it.name||'')||/\(rank (\d+)\)/i.exec(it.name||'');return m?num(m[1]):1}
+function itemSpell(it){if(it.spell&&it.spell.name)return {...it.spell,rank:itemRank(it)};const e=it.lib&&LIB.ready&&LIB.byId[it.lib];if(!e||/^(Magic Wand|Scroll of \d)/.test(e.n))return null;
+ const m=/Supply a casting of (?:_)?([A-Z][^.,_]*?)(?:_)?(?: at| of the|\.|,)/.exec(e.d||'')||/You (?:Cast|cast) (?:_)?([A-Z][^.,_]*?)(?:_)?(?:\.|,| at| but| on)/.exec(e.d||'');
+ const s=m&&libFind(m[1].trim(),['spell']);return s?{name:s.n,lib:s.i,rank:itemRank(it)}:null}
+function itemSpellAt(it,k){const kind=magicKind(it);if(kind==='staff')return staffSpells(it)[k]||null;return itemSpell(it)}
+function magicItems(c){return c.items.filter(it=>num(it.qty,1)>0&&magicKind(it))}
+function staffTop(c){if(!c.spell.on)return 0;const R=isPrepared(c)?slotRanks(c):Object.keys(c.spell.slots).map(Number).filter(r=>r>0&&c.spell.slots[r].max>0);return R.length?Math.max(...R):0}
+const spontaneous=c=>!!(c.spell.on&&!isPrepared(c)&&Object.keys(c.spell.slots).length);
+function vMagic(c){const L=magicItems(c),nexus=thesisOf(c)==='Staff Nexus'&&!c.items.some(i=>i.makeshift);if(!LIB.ready||(!L.length&&!nexus))return '';
+ const open=c.ui.magicOpen!==false;
+ let h=`<section class="card" style="padding:0;gap:0"><button class="sechead" style="padding:14px 16px;gap:10px" data-a="magicFold" aria-expanded="${open}">${chev(open)}<span class="lab" style="white-space:nowrap;flex:none">Magic items</span><span class="mute" style="flex:1;min-width:0;text-align:right;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(L.map(i=>i.name).join(', ')||'none yet')}</span></button>`;
+ if(!open)return h+'</section>';
+ h+=`<div style="padding:0 12px 12px;display:flex;flex-direction:column;gap:8px">`;
+ for(const it of L){const k=magicKind(it),e=it.lib&&LIB.byId[it.lib],title=`<button style="text-align:left;min-width:0;flex:1;padding:0" data-a="${e?'libOpen':'itemOpen'}" data-id="${e?e.i:esc(it.id)}"><b>${esc(it.name)}</b></button>`;
+  if(k==='staff'){const ch=it.charges,sp=staffSpells(it);let dots='';if(ch)for(let i=0;i<ch.max;i++)dots+=`<span class="bd ${i<ch.cur?'on':''}"></span>`;
+   h+=`<div class="mitem"><div class="row" style="gap:8px;align-items:center">${title}${ch?`<span style="font-size:13px;white-space:nowrap">${ch.cur} of ${ch.max} charges</span>`:''}</div>`;
+   h+=ch?`<div class="row" style="gap:4px;flex-wrap:wrap;align-items:center">${dots}<button class="mute" style="margin-left:auto;font-size:12px" data-a="staffPrep" data-id="${esc(it.id)}">Prepare again</button></div>`:`<div class="row" style="justify-content:space-between;gap:8px;align-items:center"><span class="mute" style="font-size:13px">Not prepared today</span><button class="btn gold sm" data-a="staffPrep" data-id="${esc(it.id)}">Prepare staff</button></div>`;
+   sp.forEach((x,ix)=>{const cost=x.rank;h+=`<div class="sprow"><div style="flex:1;min-width:0"><b style="font-size:14px">${esc(x.name)}</b> <span class="mute" style="font-size:12px">${x.rank?'rank '+x.rank+' · '+plural(cost,'charge'):'cantrip · free'}</span></div><button class="btn ${!x.rank||(ch&&ch.cur>=cost)?'gold':'line'} sm" data-a="castItem" data-id="${esc(it.id)}" data-k="${ix}">Cast</button></div>`});
+   if(it.makeshift&&sp.length<2)h+=`<button class="btn line sm" style="align-self:flex-start" data-a="itemSpellOpen" data-id="${esc(it.id)}">Choose its spells</button>`;
+   h+='</div>'}
+  else{const sp=itemSpell(it),R=itemRank(it),wand=k==='wand';
+   const tag=wand?(it.broken?'<span class="tag warn">Broken</span>':it.oc?'<span class="tag warn">Overcharged today</span>':it.used?'<span class="tag">Used today</span>':''):(num(it.qty,1)>1?`<span class="tag">×${num(it.qty,1)}</span>`:'');
+   h+=`<div class="mitem"><div class="row" style="gap:8px;align-items:center">${title}${tag}</div><div class="sprow"><div style="flex:1;min-width:0">${sp?`<b style="font-size:14px">${esc(sp.name)}</b> <span class="mute" style="font-size:12px">rank ${R}${wand?' · once per day':' · used up when cast'}</span>`:`<span class="mute" style="font-size:13px">Which rank ${R} spell is in it?</span>`}</div>${sp?(wand&&it.broken?`<button class="btn line sm" data-a="wandFix" data-id="${esc(it.id)}">Repaired</button>`:`<button class="btn ${wand&&it.used?'line':'gold'} sm" data-a="castItem" data-id="${esc(it.id)}" data-k="0">Cast</button>`):`<button class="btn line sm" data-a="itemSpellOpen" data-id="${esc(it.id)}">Choose spell</button>`}</div></div>`}}
+ if(nexus)h+=`<button class="btn dash sm" data-a="makeStaff">+ Makeshift staff (Staff Nexus)</button>`;
+ return h+`<button class="mute" style="align-self:flex-start;font-size:13px" data-a="magicRules">How staves, wands and scrolls work</button></div></section>`}
+function itemCastOpts(c,t){const id=t.item,it0=c.items.find(i=>i.id===id);if(!it0)return [];const k=magicKind(it0),R=t.sp.rank,I=c=>c.items.find(i=>i.id===id);
+ if(k==='staff'){if(!R)return [{label:'Cantrip from the staff',rank:cantripRank(c),use(){}}];const ch=it0.charges;
+  const o=[{label:plural(R,'charge')+(ch?' ('+ch.cur+' left)':''),rank:R,off:!ch||ch.cur<R,why:!ch?'Prepare the staff first':'Not enough charges left',use(c){I(c).charges.cur-=R}}];
+  if(spontaneous(c)){const sl=c.spell.slots[R],left=sl?sl.max-sl.used:0;o.push({label:'1 charge + a rank '+R+' slot ('+left+' left)',rank:R,off:!ch||ch.cur<1||left<1,why:!ch?'Prepare the staff first':left<1?'No rank '+R+' slots left':'No charges left',use(c){I(c).charges.cur-=1;c.spell.slots[R].used+=1}})}
+  return o}
+ if(k==='wand')return [{label:"Today's casting",rank:R,off:!!(it0.used||it0.broken),why:it0.broken?'The wand is broken':'Already used today',use(c){I(c).used=1}},
+  {label:'Overcharge',rank:R,off:!it0.used||!!it0.broken||!!it0.oc,why:it0.broken?'The wand is broken':it0.oc?'Already overcharged today: another try destroys it':'Use today\'s casting first',use(c){I(c).oc=1;S.after={wandCheck:id}}}];
+ if(k==='scroll')return [{label:'Use the scroll ('+num(it0.qty,1)+' left)',rank:R,off:num(it0.qty,1)<1,why:'None left',use(c){const x=I(c);x.qty=num(x.qty,1)-1}}];
+ return []}
+function vStaffPrep(c){const it=c.items.find(i=>i.id===S.ov.staffPrep);if(!it)return '';const top=staffTop(c),lim=thesisOf(c)==='Staff Nexus'&&c.level>=8?2:1,P=prepOf(c),sel=S.ov.exp||[];
+ const L=[];if(isPrepared(c))for(const r of Object.keys(P).map(Number).filter(r=>r>0))(P[r]||[]).forEach((x,ix)=>{if(!x.cast)L.push([r,ix,x])});
+ const extra=sel.reduce((a,k)=>a+num(k.split(':')[0]),0),total=top+extra;
+ return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Prepare ${esc(it.name)}"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Prepare ${esc(it.name)}</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
+ <div class="mute" style="font-size:13px">One staff a day. Its charges last until your next daily preparations.</div>
+ <div style="font-size:15px">From your highest spell rank: <b>${plural(top,'charge')}</b></div>
+ ${L.length?`<span class="lab">Also give up ${lim>1?'up to 2 prepared spells':'a prepared spell'} for charges equal to its rank</span>${L.map(([r,ix,x])=>{const key=r+':'+ix,on=sel.includes(key);return `<button class="item" style="text-align:left;${on?'border:1px solid var(--gold)':''}" data-a="staffExp" data-v="${key}" aria-pressed="${on}"><div style="flex:1"><b>${esc(x.name)}</b> <span class="mute" style="font-size:12px">rank ${r} · +${plural(r,'charge')}</span></div>${on?'<span style="color:var(--gold)">✓</span>':''}</button>`}).join('')}`:''}
+ <button class="btn gold" data-a="staffGo" ${total?'':'disabled'}>Prepare with ${plural(total,'charge')}</button></div></div>`}
+function vItemSpell(c){const it=c.items.find(i=>i.id===S.ov.ispell);if(!it)return '';const q=norm(S.isq||'');
+ const head=`<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Choose a spell"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">${it.makeshift?'Spells in your staff':'Spell in '+esc(it.name)}</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>`;
+ if(it.makeshift){const has=it.staff.spells;const rows=c.spell.list.filter(sp=>sp.g!=='focus'&&sp.g!=='innate'&&(sp.rank===0||sp.rank===1));
+  return head+`<div class="mute" style="font-size:13px">One cantrip and one rank 1 spell from your spellbook.</div>${rows.map(sp=>{const on=has.some(x=>norm(x.name)===norm(sp.name));return `<button class="item" style="text-align:left;${on?'border:1px solid var(--gold)':''}" data-a="staffSpellTog" data-n="${esc(sp.name)}" aria-pressed="${on}"><div style="flex:1"><b>${esc(sp.name)}</b> <span class="mute" style="font-size:12px">${sp.rank?'rank 1':'cantrip'}</span></div>${on?'<span style="color:var(--gold)">✓</span>':''}</button>`}).join('')||'<div class="mute">Add cantrips and rank 1 spells to your spellbook first.</div>'}<button class="btn gold" data-a="closeOv">Done</button></div></div>`}
+ return head+`<input class="in" id="isq" data-ui="isq" placeholder="Search spells" value="${esc(S.isq||'')}" autocomplete="off" aria-label="Search spells"><div id="isqlist" style="display:flex;flex-direction:column;gap:6px;max-height:52vh;overflow:auto">${itemSpellRows(c,it)}</div></div></div>`}
+function itemSpellRows(c,it){const R=itemRank(it),q=norm(S.isq||''),tr=norm(c.spell.trad||''),mine=new Set(c.spell.list.map(x=>norm(x.name)));
+ const L=LIB.all.filter(e=>e.k==='spell'&&e.c==='spell'&&(e.l||1)<=R&&(!q||e._n.includes(q)||e._w.some(w=>w.startsWith(q))))
+  .map(e=>[e,(mine.has(e._n)?2:0)+((e.tt||[]).some(t=>tr.includes(t))?1:0)]).sort((a,b)=>b[1]-a[1]||(b[0].l||1)-(a[0].l||1)||a[0].n.localeCompare(b[0].n)).slice(0,80);
+ return L.map(([e])=>`<button class="lrow" data-a="itemSpellSet" data-id="${e.i}"><div style="flex:1;min-width:0"><div class="row" style="gap:6px;align-items:baseline;flex-wrap:wrap"><b>${esc(e.n)}</b><span class="mute" style="font-size:12px">rank ${e.l||1} · ${esc((e.tt||[]).map(cap).join(', '))}</span></div><div class="snip">${esc(plain(e.d,100))}</div></div></button>`).join('')||'<div class="mute">No spells found.</div>'}
+function vWandCheck(c){const it=c.items.find(i=>i.id===S.ov.wandCheck);if(!it)return '';
+ return `<div class="ov"><div class="ovb" data-stop="1" role="dialog" aria-label="Overcharged ${esc(it.name)}"><h2 class="serif" style="font-size:22px">Overcharged ${esc(it.name)}</h2><div style="font-size:15px">Roll a <b>DC 10 flat check</b>.</div>
+ <div class="row" style="gap:8px"><button class="btn line" style="flex:1" data-a="wandRes" data-v="ok">Success: it's broken</button><button class="btn line" style="flex:1;color:var(--red)" data-a="wandRes" data-v="fail">Failure: it's destroyed</button></div></div></div>`}
+
 const mcol=m=>m.n<0?'var(--gold)':m.n>0?'var(--blue)':'var(--ink)';
 function vPlay(c,s){
  const hp=c.hp??s.maxHP,sh=c.shield,cb=c.combat;
@@ -1029,14 +1229,16 @@ function vPlay(c,s){
  h+=`<div class="row"><button class="btn dash" style="flex:1" data-a="addCond">+ Condition</button><button class="btn dash" style="flex:1;color:var(--blue);border-color:#2F4A63" data-a="addEff">+ Effect</button></div></section>`;
  // strikes
  if(ikonsOf(c).base.length||norm(c.cls)==='exemplar')h+=vSpark(c,s);
+ if(isGunslinger(c))h+=vGunslinger(c);
  h+=`<section class="card"><span class="lab">Strikes</span>`;
  if(!s.strikes.length)h+=`<div class="mute">No weapons yet. Add them under Edit.</div>`;
- for(const st of s.strikes){const col=mcol(st.mod);h+=`<div style="display:flex;flex-direction:column;gap:8px"><div class="row" style="justify-content:space-between;align-items:baseline"><b style="font-size:16px">${esc(st.w.name)}</b><span style="font-size:13px;text-align:right;color:${st.dmod.n?mcol(st.dmod):'var(--mute)'}">${esc(st.dmg)}</span></div><div class="atk">${st.a.map((v,i)=>`<div><b style="color:${col}">${sg(v)}</b><span>${['1st attack','2nd','3rd'][i]}</span></div>`).join('')}</div>${(()=>{const why=[...new Set([...st.mod.why,...st.dmod.why])];const t=[st.w.agile?'Agile':'',st.w.traits,why.length?'Includes '+why.join(', '):''].filter(Boolean).join(' · ');return t?`<div class="mute" style="font-size:12px">${esc(t)}</div>`:''})()}</div>`}
+ s.strikes.forEach((st,wi)=>{const col=mcol(st.mod);h+=`<div style="display:flex;flex-direction:column;gap:8px"><div class="row" style="justify-content:space-between;align-items:baseline"><b style="font-size:16px">${esc(st.w.name)}</b><span style="font-size:13px;text-align:right;color:${st.dmod.n?mcol(st.dmod):'var(--mute)'}">${esc(st.dmg)}</span></div><div class="atk">${st.a.map((v,i)=>`<div><b style="color:${col}">${sg(v)}</b><span>${['1st attack','2nd','3rd'][i]}</span></div>`).join('')}</div>${(()=>{const why=[...new Set([...st.mod.why,...st.dmod.why])];const t=[st.w.agile?'Agile':'',st.w.traits,why.length?'Includes '+why.join(', '):''].filter(Boolean).join(' · ');return t?`<div class="mute" style="font-size:12px">${esc(t)}</div>`:''})()}${gunRow(c,c.weapons[wi],wi)}</div>`});
  h+=`</section>`;
  // pinned actions
  h+=vPlayActions(c,s);
  // spells
  if(spellsShown(c))h+=vPlaySpells(c,s);
+ h+=vMagic(c);
  // pinned gear
  {const pins=c.items.filter(i=>i.pin),open=!!c.ui.gearOpen;
  h+=`<section class="card" style="padding:0;gap:0"><button class="sechead" style="padding:14px 16px;gap:10px" data-a="gearFold" aria-expanded="${open}">${chev(open)}<span class="lab" style="white-space:nowrap;flex:none">Pinned gear</span><span class="mute" style="flex:1;min-width:0;text-align:right;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(pins.length?pins.map(i=>num(i.qty,1)+'× '+i.name).join(', '):'none yet')}</span></button>${open?`<div style="padding:0 12px 12px;display:flex;flex-direction:column;gap:6px">${pins.length?pins.map(it=>favGearRow(c,it,true)).join(''):'<div class="mute" style="padding:4px">Tap the pin next to an item in Sheet › Gear to show it here.</div>'}</div>`:''}</section>`;}
@@ -1172,6 +1374,13 @@ function vOverlay(c){
  if(S.ov==='settings')return vSettings(c);
  if(S.ov==='rest')return vRest(c);
  if(S.ov&&S.ov.cast)return vCast(c);
+ if(S.ov&&S.ov.ammo!=null)return vAmmo(c);
+ if(S.ov&&S.ov.staffPrep)return vStaffPrep(c);
+ if(S.ov&&S.ov.ispell)return vItemSpell(c);
+ if(S.ov&&S.ov.wandCheck)return vWandCheck(c);
+ if(S.ov&&S.ov.blend)return vBlend(c);
+ if(S.ov&&S.ov.drain)return vDrain(c);
+ if(S.ov&&S.ov.subst)return vSubst(c);
  if(S.ov==='addCond'){
   const q=S.ovq.trim().toLowerCase();const ks=Object.keys(CONDS).filter(k=>!q||k.includes(q));
   return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Add condition"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Add condition</h2><span class="mute" style="font-size:13px;flex:1;text-align:right;padding-right:8px">★ = favourite</span><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div><input class="in" id="ovq" data-ui="ovq" placeholder="Search" value="${esc(S.ovq)}" aria-label="Search conditions"><div id="ovlist" style="display:flex;flex-direction:column;gap:6px">${ovList(ks)}</div></div></div>`;
@@ -1532,7 +1741,7 @@ function crGearCp(cr){const g=cr.gear;let t=0;for(const id of [g.armor,g.shield,
 function libWeapon(e){
  const w=e.w||{},tr=e.tr||[],thrown=tr.some(t=>t.startsWith('thrown')),ranged=w.range>0&&!thrown;
  const nice=tr.filter(t=>!['agile','finesse'].includes(t)).map(t=>t.replace(/-/g,' ').replace(/\b(d\d+)\b/,'$1')).map(cap);
- return {name:e.n,cat:['simple','martial','advanced','unarmed'].includes(w.cat)?w.cat:'simple',attr:ranged?'dex':tr.includes('finesse')?'fin':'str',die:w.die||'d4',striking:0,pot:0,dtype:w.dt||'',dmgAttr:ranged?(tr.includes('propulsive')?'half':'none'):'str',agile:tr.includes('agile'),traits:[w.range?((thrown?'Thrown ':'Range ')+w.range+' ft'):'',...nice.filter(t=>!/^Thrown/.test(t))].filter(Boolean).join(' · '),extra:'',dmgBonus:0};
+ return {name:e.n,cat:['simple','martial','advanced','unarmed'].includes(w.cat)?w.cat:'simple',attr:ranged?'dex':tr.includes('finesse')?'fin':'str',die:w.die||'d4',striking:0,pot:0,dtype:w.dt||'',dmgAttr:ranged?(tr.includes('propulsive')?'half':'none'):'str',agile:tr.includes('agile'),traits:[w.range?((thrown?'Thrown ':'Range ')+w.range+' ft'):'',...nice.filter(t=>!/^Thrown/.test(t))].filter(Boolean).join(' · '),extra:'',dmgBonus:0,lib:e.i,...(w.rl!=null?{rl:w.rl}:{}),...(w.mu?{mu:w.mu}:{})};
 }
 function buildChar(d){
  const cr=d.cr,c=blank();c.id=d.id;c.level=1;
@@ -1711,7 +1920,7 @@ function vEdit(){
  const s=d.shield;
  h+=sec('Shield',`<label class="row" style="gap:10px;min-height:44px"><input type="checkbox" data-d="shield.on" data-t="b" data-r="1" ${s.on?'checked':''} style="width:22px;height:22px"> <span>Carries a shield</span></label>${s.on?`<div class="grid2">${inp('shield.name',s.name,'Name')}${inp('shield.ac',s.ac,'AC when raised','number')}${inp('shield.hard',s.hard,'Hardness','number')}${inp('shield.max',s.max,'Max HP','number')}${inp('shield.bt',s.bt,'Broken threshold','number')}${inp('shield.hp',s.hp,'Current HP','number')}</div>`:''}`);
  h+=`<div id="ed-weapons"></div>`;
- h+=sec('Weapons',d.weapons.map((w,i)=>`<div style="border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px"><div class="row" style="align-items:flex-end">${inp('weapons.'+i+'.name',w.name,'Name')}<button class="btn line" data-a="dDel" data-p="weapons" data-i="${i}" aria-label="Remove weapon">${ICON.x}</button></div><div class="grid2"><label class="fld"><span>Category</span>${sel('weapons.'+i+'.cat',w.cat,[['unarmed','Unarmed'],['simple','Simple'],['martial','Martial'],['advanced','Advanced']])}</label><label class="fld"><span>Attack uses</span>${sel('weapons.'+i+'.attr',w.attr,[['str','Strength (melee)'],['dex','Dexterity (ranged)'],['fin','Finesse: best of Str/Dex']])}</label><label class="fld"><span>Proficiency</span>${sel('weapons.'+i+'.rank',w.rank??'',[['','Same as category'],...rankOpts])}</label><label class="fld"><span>Damage die</span>${sel('weapons.'+i+'.die',w.die,['d4','d6','d8','d10','d12'].map(x=>[x,x]))}</label><label class="fld"><span>Striking rune</span>${sel('weapons.'+i+'.striking',w.striking,[[0,'None'],[1,'Striking'],[2,'Greater'],[3,'Major']])}</label>${inp('weapons.'+i+'.pot',w.pot,'Potency (+1 to +3)','number')}<label class="fld"><span>Add Strength to damage</span>${sel('weapons.'+i+'.dmgAttr',w.dmgAttr,[['str','Yes (melee, thrown)'],['half','Half (propulsive)'],['none','No']])}</label>${inp('weapons.'+i+'.dtype',w.dtype,'Damage type')}${inp('weapons.'+i+'.dmgBonus',w.dmgBonus||0,'Other damage bonus','number')}${inp('weapons.'+i+'.extra',w.extra,'Extra damage (e.g. 1d6 fire)')}${inp('weapons.'+i+'.traits',w.traits,'Traits / notes')}<label class="row" style="gap:10px;min-height:44px"><input type="checkbox" data-d="weapons.${i}.agile" data-t="b" ${w.agile?'checked':''} style="width:22px;height:22px"> <span>Agile (−4/−8)</span></label></div></div>`).join('')+`<button class="btn dash sm" data-a="dAdd" data-p="weapons">+ Add weapon</button>`);
+ h+=sec('Weapons',d.weapons.map((w,i)=>`<div style="border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px"><div class="row" style="align-items:flex-end">${inp('weapons.'+i+'.name',w.name,'Name')}<button class="btn line" data-a="dDel" data-p="weapons" data-i="${i}" aria-label="Remove weapon">${ICON.x}</button></div><div class="grid2"><label class="fld"><span>Category</span>${sel('weapons.'+i+'.cat',w.cat,[['unarmed','Unarmed'],['simple','Simple'],['martial','Martial'],['advanced','Advanced']])}</label><label class="fld"><span>Attack uses</span>${sel('weapons.'+i+'.attr',w.attr,[['str','Strength (melee)'],['dex','Dexterity (ranged)'],['fin','Finesse: best of Str/Dex']])}</label><label class="fld"><span>Proficiency</span>${sel('weapons.'+i+'.rank',w.rank??'',[['','Same as category'],...rankOpts])}</label><label class="fld"><span>Damage die</span>${sel('weapons.'+i+'.die',w.die,['d4','d6','d8','d10','d12'].map(x=>[x,x]))}</label><label class="fld"><span>Striking rune</span>${sel('weapons.'+i+'.striking',w.striking,[[0,'None'],[1,'Striking'],[2,'Greater'],[3,'Major']])}</label>${inp('weapons.'+i+'.pot',w.pot,'Potency (+1 to +3)','number')}<label class="fld"><span>Add Strength to damage</span>${sel('weapons.'+i+'.dmgAttr',w.dmgAttr,[['str','Yes (melee, thrown)'],['half','Half (propulsive)'],['none','No']])}</label>${inp('weapons.'+i+'.dtype',w.dtype,'Damage type')}${inp('weapons.'+i+'.dmgBonus',w.dmgBonus||0,'Other damage bonus','number')}${inp('weapons.'+i+'.extra',w.extra,'Extra damage (e.g. 1d6 fire)')}${inp('weapons.'+i+'.traits',w.traits,'Traits / notes')}${inp('weapons.'+i+'.rl',w.rl??'','Reload (guns, crossbows)')}<label class="row" style="gap:10px;min-height:44px"><input type="checkbox" data-d="weapons.${i}.agile" data-t="b" ${w.agile?'checked':''} style="width:22px;height:22px"> <span>Agile (−4/−8)</span></label></div></div>`).join('')+`<button class="btn dash sm" data-a="dAdd" data-p="weapons">+ Add weapon</button>`);
  const sp=d.spell;
  h+=sec('Spells and focus',`<label class="row" style="gap:10px;min-height:44px"><input type="checkbox" data-d="spell.on" data-t="b" data-r="1" ${sp.on?'checked':''} style="width:22px;height:22px"> <span>Casts spells</span></label>${sp.on?`<div class="grid2">${inp('spell.trad',sp.trad,'Tradition (e.g. Arcane prepared)')}<label class="fld"><span>Spell attribute</span>${sel('spell.attr',sp.attr,ATTRS.map(k=>[k,ANAME[k]]))}</label><label class="fld"><span>Spell proficiency</span>${sel('spell.rank',sp.rank,rankOpts)}</label></div><div class="lab">Slots per day</div><div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(70px,1fr))">${[1,2,3,4,5,6,7,8,9,10].map(r=>inp('spell.slots.'+r+'.max',(sp.slots[r]||{}).max||0,'Rank '+r,'number','min="0"')).join('')}</div>`:''}<div class="grid2">${inp('focus.max',d.focus.max,'Focus points (max)','number','min="0" max="3"')}</div>`);
  if(!isNew)h+=`<section class="card" style="border:1px solid #5A2E2C">${S.confirmDel?`<div>Delete ${esc(d.name)} for good? This can't be undone.</div><div class="row"><button class="btn line" style="flex:1" data-a="noDel">Keep</button><button class="btn" style="flex:1;background:#5A2E2C;color:#fff" data-a="yesDel">Delete</button></div>`:`<button class="btn line" style="color:var(--red)" data-a="askDel">Delete character</button>`}</section>`;
@@ -1877,6 +2086,46 @@ const A={
   const n=ACOST[x.a]||0,s=stats(c),free=[];for(let i=0;i<s.actions;i++)if(!cb.used[i])free.push(i);
   if(free.length<n)return toast('Not enough actions left this turn ('+free.length+' of '+n+')');
   free.slice(0,n).forEach(i=>cb.used[i]=true);save(c);toast(x.n+': '+n+' action'+(n>1?'s':'')+' used')},
+ gunMode(e){const c=cur(),w=c.weapons[num(e.dataset.i)];if(!w)return;const to=e.dataset.v==='melee'?'melee':'ranged';if((w.mode==='melee'?'melee':'ranged')===to)return;w.mode=to;const t=softSpend(c,1);save(c);toast('Switched '+w.name+' to '+(to==='melee'?'melee':'gun')+t)},
+ gunShoot(e){const c=cur(),w=c.weapons[num(e.dataset.i)],g=gunOf(w);if(!g)return;
+  if(needsLoad(g)){const L=loadArr(w,g),k=L.findIndex(x=>x!==null);if(k<0)return toast('Empty: reload first');const what=L[k];L[k]=null;const left=L.filter(x=>x!==null).length;const t=softSpend(c,1);save(c);
+   return toast(w.name+': shot'+(what?' with '+ammoName(c,what):'')+t+(g.cap>1&&left?' · '+left+' loaded left':left?'':' · now empty'))}
+  let k=w.ammo||'';if(k&&takeAmmo(c,w,k)){w.ammo='';k=''}if(!k){const r=takeAmmo(c,w,'');if(r==='out')return toast(OUT_OF_AMMO)}const t=softSpend(c,1);save(c);toast(w.name+': shot'+(k?' with '+ammoName(c,k):'')+t)},
+ gunReload(e){gunLoad(e,null)},
+ gunWay(e){const c=cur(),wr=wayOf(c),wp=wr&&wayParts(wr);if(!wp||!wp.reload||!wp.reload.e)return;gunLoad(e,wp.reload)},
+ ammoOpen(e){S.ov={ammo:num(e.dataset.i)}},
+ ammoSel(e){const c=cur(),w=c.weapons[S.ov.ammo];if(!w)return;w.ammo=e.dataset.v||'';save(c);S.ov=null;toast('Next reload: '+ammoName(c,w.ammo))},
+ ammoAdd(){const c=cur(),w=c.weapons[S.ov.ammo],it=w&&c.items.find(i=>norm(i.name)===norm(w.name));S.iq='';S.ov={ipick:1,sec:(it&&it.sec)||c.sections[0].id,cat:'Ammunition'};loadLib()},
+ wayPick(e){const c=cur();c.choice=c.choice||{};c.choice.way=e.dataset.id;save(c)},
+ wayChange(){const c=cur();c.choice=c.choice||{};c.choice.way='';save(c)},
+ thesisPick(e){const c=cur();c.choice=c.choice||{};c.choice.thesis=e.dataset.v;save(c)},
+ thesisChange(){const c=cur();c.choice=c.choice||{};c.choice.thesis='';save(c)},
+ dailyFeat(e){const c=cur();c.spell.dailyFeat=c.spell.dailyFeat===e.dataset.id?'':e.dataset.id;save(c)},
+ blendOpen(){S.ov={blend:1}},
+ blendFrom(e){S.ov.from=num(e.dataset.v)},
+ blendTo(e){const c=cur(),b=blendOf(c),f=S.ov.from,t=num(e.dataset.v);b.t.push([f,t]);c.spell.blend=b;c.spell.slots[t]=c.spell.slots[t]||{max:0,used:0};trimPrep(c);S.ov=null;save(c);toast('Traded 2 rank '+f+' slots for 1 rank '+t+' slot')},
+ blendCan(e){const c=cur(),b=blendOf(c);b.c=num(e.dataset.v);c.spell.blend=b;trimPrep(c);S.ov=null;save(c);toast('Traded a rank '+b.c+' slot for 2 cantrips')},
+ blendRm(e){const c=cur(),b=blendOf(c);if(e.dataset.k==='c')b.c=0;else b.t.splice(num(e.dataset.k),1);c.spell.blend=b;trimPrep(c);save(c)},
+ drainOpen(){S.ov={drain:1}},
+ drainGo(e){const c=cur(),r=num(e.dataset.r),x=(prepOf(c)[r]||[])[num(e.dataset.x)];if(!x)return;x.cast=0;syncPrepUsed(c,r);c.spell.drained=1;S.ov=null;save(c);toast(drainName(c)+': cast '+x.name+' again this turn')},
+ substOpen(){S.ov={subst:1}},
+ substGo(e){const c=cur(),r=num(e.dataset.r),P=prepOf(c),x=(P[r]||[])[num(e.dataset.x)];if(!x)return;P[r].splice(num(e.dataset.x),1);syncPrepUsed(c,r);save(c);S.sq='';S.ov={spick:'prep',ctx:'prep',r};toast(x.name+' taken out: pick the new rank '+r+' spell')},
+ magicFold(){const c=cur();c.ui.magicOpen=c.ui.magicOpen===false;save(c)},
+ magicRules(){const e=LIB.all.find(x=>x.k==='rule'&&x.n==='Staves');if(e)S.ov={lib:e.i}},
+ castItem(e){S.ov={cast:{item:e.dataset.id,k:num(e.dataset.k)},sel:null}},
+ staffPrep(e){S.ov={staffPrep:e.dataset.id,exp:[]}},
+ staffExp(e){const c=cur(),v=e.dataset.v,lim=thesisOf(c)==='Staff Nexus'&&c.level>=8?2:1,s=S.ov.exp||[];S.ov.exp=s.includes(v)?s.filter(x=>x!==v):s.concat(v).slice(-lim)},
+ staffGo(){const c=cur(),it=c.items.find(i=>i.id===S.ov.staffPrep);if(!it)return;const P=prepOf(c);let n=staffTop(c);
+  for(const k of S.ov.exp||[]){const [r,ix]=k.split(':').map(Number),x=(P[r]||[])[ix];if(x&&!x.cast){x.cast=1;n+=r;syncPrepUsed(c,r)}}
+  for(const o of c.items)if(o.charges)o.charges=null;it.charges={cur:n,max:n};S.ov=null;save(c);toast(it.name+' prepared with '+plural(n,'charge'))},
+ makeStaff(){const c=cur(),id=uid();c.items.push({id,name:'Makeshift staff',qty:1,bulk:'1',sec:(c.sections.find(s=>s.id==='gear')||c.sections[0]).id,store:(c.stores.find(s=>s.id==='held')||c.stores[0]).id,note:'Staff Nexus',fav:false,makeshift:true,staff:{spells:[]}});save(c);S.ov={ispell:id}},
+ itemSpellOpen(e){S.isq='';S.ov={ispell:e.dataset.id}},
+ itemSpellSet(e){const c=cur(),it=c.items.find(i=>i.id===S.ov.ispell),x=LIB.byId[e.dataset.id];if(!it||!x)return;const R=itemRank(it),k=magicKind(it);it.spell={name:x.n,lib:x.i};
+  if(it.lib&&/^(Magic Wand|Scroll of \d)/.test((LIB.byId[it.lib]||{}).n||''))it.name=(k==='wand'?'Wand of ':'Scroll of ')+x.n+' (rank '+R+')';S.ov=null;save(c);toast(it.name)},
+ staffSpellTog(e){const c=cur(),it=c.items.find(i=>i.id===S.ov.ispell);if(!it||!it.staff)return;const n=e.dataset.n,sp=c.spell.list.find(x=>x.name===n);if(!sp)return;const L=it.staff.spells,i=L.findIndex(x=>norm(x.name)===norm(n));
+  if(i>=0)L.splice(i,1);else{const r=sp.rank?1:0;const j=L.findIndex(x=>x.rank===r);if(j>=0)L.splice(j,1);L.push({name:sp.name,lib:sp.lib,rank:r});L.sort((a,b)=>a.rank-b.rank)}save(c)},
+ wandFix(e){const c=cur(),it=c.items.find(i=>i.id===e.dataset.id);if(!it)return;it.broken=0;save(c);toast(it.name+' repaired')},
+ wandRes(e){const c=cur(),it=c.items.find(i=>i.id===S.ov.wandCheck);S.ov=null;if(!it)return;if(e.dataset.v==='ok'){it.broken=1;save(c);toast(it.name+' is broken until it\'s repaired')}else{c.items=c.items.filter(i=>i!==it);save(c);toast(it.name+' is destroyed')}},
  reloadApp(){location.reload()},
  settings(){S.ov='settings'},
  addFist(){const c=cur();if(hasUnarmed(c))return;c.weapons.push(fistStrike());fistLast(c);save(c);toast('Fist Strike added to Play')},
@@ -1888,12 +2137,12 @@ const A={
  castText(e){S.ov={lib:e.dataset.id,back:{cast:S.ov.cast,sel:S.ov.sel}}},
  castFromLib(e){const c=cur();if(S.ov.back){S.ov=S.ov.back;return}const id=e.dataset.id,x=LIB.byId[id];const i=c.spell.list.findIndex(y=>y.lib===id||(x&&norm(y.name)===x._n));if(i>=0)S.ov={cast:{i},sel:null}},
  castGo(e){const c=cur(),t=castTarget(c);if(!t)return;const o=castOpts(c,t)[S.ov.sel||0];if(!o||o.off)return;
-  S.lastCast={cid:c.id,name:t.sp.name,snap:clone({slots:c.spell.slots,x:c.spell.x||null,prep:c.spell.prep||null,focus:c.focus,list:c.spell.list,sustain:c.sustain||[],effects:c.effects})};
+  S.lastCast={cid:c.id,name:t.sp.name,snap:clone({slots:c.spell.slots,x:c.spell.x||null,prep:c.spell.prep||null,focus:c.focus,list:c.spell.list,sustain:c.sustain||[],effects:c.effects,items:c.items})};S.after=null;
   o.use(c);const msg=[t.sp.name+' cast'];
   if(isSustained(t.e)){c.sustain=(c.sustain||[]).filter(x=>x.name!==t.sp.name);c.sustain.push({name:t.sp.name,lib:t.e.i});msg.push('sustain it each turn')}
   if(e.dataset.fx==='1'&&t.e&&t.e.fx){addEffect(c,{id:uid(),key:'lib:'+t.e.i,name:t.e.n,mods:fxAt(t.e,o.rank),note:'',...durOf(t.e.fx.dur)});msg.push('effect applied')}
-  S.ov=null;save(c);toast(msg.join(', '))},
- castUndo(){const c=cur(),L=S.lastCast;if(!L||L.cid!==c.id)return;const b=L.snap;c.spell.slots=b.slots;if(b.x)c.spell.x=b.x;if(b.prep)c.spell.prep=b.prep;c.focus=b.focus;c.spell.list=b.list;c.sustain=b.sustain;c.effects=b.effects;S.lastCast=null;save(c);toast('Undone: '+L.name)},
+  S.ov=S.after||null;S.after=null;save(c);toast(msg.join(', '))},
+ castUndo(){const c=cur(),L=S.lastCast;if(!L||L.cid!==c.id)return;const b=L.snap;c.spell.slots=b.slots;if(b.x)c.spell.x=b.x;if(b.prep)c.spell.prep=b.prep;c.focus=b.focus;c.spell.list=b.list;c.sustain=b.sustain;c.effects=b.effects;if(b.items)c.items=b.items;S.lastCast=null;save(c);toast('Undone: '+L.name)},
  susRm(e){const c=cur();c.sustain.splice(num(e.dataset.i),1);save(c)},
  prepAdd(e){S.sq='';S.ov={spick:'prep',ctx:'prep',r:num(e.dataset.r)}},
  prepPick(e){const c=cur(),P=prepOf(c),r=S.ov.r;P[r]=P[r]||[];if(P[r].length>=prepMax(c,r))return;P[r].push({name:e.dataset.n,lib:e.dataset.id||undefined,cast:0});syncPrepUsed(c,r);save(c);if(P[r].length>=prepMax(c,r))S.ov=null},
@@ -1905,7 +2154,7 @@ const A={
   const mx=stats(c).maxHP,hp=S.restFull?mx:Math.min(mx,hp0+gain);c.hp=hp>=mx?null:hp;if(hp>=mx)c.conds=c.conds.filter(x=>x.k!=='wounded');
   for(const r in c.spell.slots)c.spell.slots[r].used=0;if(c.spell.x)c.spell.x.used={};
   for(const r in (c.spell.prep||{}))(c.spell.prep[r]||[]).forEach(x=>x.cast=0);
-  c.spell.list.forEach(x=>{if(x.used)x.used=0});c.focus.cur=c.focus.max;c.sustain=[];
+  c.spell.list.forEach(x=>{if(x.used)x.used=0});c.spell.drained=0;for(const it of c.items){if(it.charges)it.charges=null;if(it.used)it.used=0;if(it.oc)it.oc=0}c.focus.cur=c.focus.max;c.sustain=[];
   c.effects=c.effects.filter(e=>e.until==='manual');c.combat={round:1,used:[],reaction:false,raised:false};
   S.lastCast=null;S.ov=null;save(c);toast('Rested: '+(hp>=mx?'full HP':'+'+(hp-hp0)+' HP')+', spells and focus back')},
  lvUndoAsk(){S.ov='lvUndoAsk'},
@@ -1945,7 +2194,7 @@ const A={
  libRank(e){S.libRank[e.dataset.id]=num(e.dataset.v)},
  libAddSpell(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x)return;if(!c.spell.on){c.spell.on=true;toast('Spells turned on. Set your slots under Edit.')}c.spell.list.push({name:x.n,rank:x.c==='cantrip'?0:x.l,lib:x.i});save(c);if(c.spell.on)toast(x.n+' added to your spells')},
  libAddFeat(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x)return;c.feats.push({name:x.n,type:x.k==='feature'?'Class feature':featType(x),level:x.l??'',text:'',lib:x.i});const gp=x.gs&&grantState(c,{e:x}).pending;if(gp)syncGrantTodo(c);save(c);toast(x.n+' added to your feats'+(gp?'. It gives spells: see the Spells tab':''))},
- libAddItem(e){const x=LIB.byId[e.dataset.id];if(!x)return;S.ov={item:'new',pre:{name:x.n,bulk:x.b||'',lib:x.i,note:''}}},
+ libAddItem(e){const x=LIB.byId[e.dataset.id];if(!x)return;S.ov={item:'new',pre:{name:x.n,bulk:x.b||'',lib:x.i,note:'',qty:x.am?x.am.n:1}}},
  libFx(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x||!x.fx)return;const ts=fxTiers(x);const rk=S.libRank[x.i]??Math.max(x.l||1,ts[0]);const mods=fxAt(x,rk);addEffect(c,{id:uid(),key:'lib:'+x.i,name:x.n,mods,note:'',...durOf(x.fx.dur)});S.ov=null;save(c);toast(x.n+' applied');S.tab='play'},
  fold(e){const c=cur(),id=e.dataset.id;c.ui.fold[id]=!c.ui.fold[id];save(c)},
  gearFold(){const c=cur();c.ui.gearOpen=!c.ui.gearOpen;save(c)},
@@ -1953,7 +2202,7 @@ const A={
  itemNew(e){S.iq='';S.ov={ipick:1,sec:e.dataset.sec,cat:''};loadLib()},
  itemCustom(){S.ov={item:'new',sec:S.ov.sec}},
  ipCat(e){S.ov.cat=e.dataset.v},
- ipPick(e){const x=LIB.byId[e.dataset.id];if(!x)return;S.ov={item:'new',sec:S.ov.sec,pre:{name:x.n,bulk:x.b||'',lib:x.i,note:''}}},
+ ipPick(e){const x=LIB.byId[e.dataset.id];if(!x)return;S.ov={item:'new',sec:S.ov.sec,pre:{name:x.n,bulk:x.b||'',lib:x.i,note:'',qty:x.am?x.am.n:1}}},
  libAddStrike(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x||!x.w)return;c.weapons.push(libWeapon(x));fistLast(c);
   const sec=(c.sections.find(z=>z.id==='aw')||c.sections[0]||{}).id,store=(c.stores.find(z=>z.id==='held')||c.stores[0]||{}).id;
   c.items.push({id:uid(),name:x.n,qty:1,bulk:x.b||'',sec,store,note:'',fav:false,lib:x.i});save(c);toast(x.n+' added to Strikes and gear')},
@@ -2025,6 +2274,7 @@ document.addEventListener('input',e=>{
  if(t.dataset.ui==='crq'){S.crq=t.value;const c=cur(),l=$('#crlist');if(l&&c&&c.cr)l.innerHTML=crListRows(c)}
  if(t.dataset.ui==='gq'){S.gq=t.value;const c=cur(),l=$('#gqlist');if(l&&c&&c.cr)l.innerHTML=gearRows(c)}
  if(t.dataset.ui==='aq'){S.aq=t.value;const c=cur(),l=$('#aqlist');if(l&&c)l.innerHTML=actPickRows(c);return}
+  if(t.dataset.ui==='isq'){S.isq=t.value;const c=cur(),l=$('#isqlist'),it=c&&S.ov&&c.items.find(i=>i.id===S.ov.ispell);if(l&&it)l.innerHTML=itemSpellRows(c,it);return}
   if(t.dataset.ui==='iq'){S.iq=t.value;const c=cur(),l=$('#iqlist');if(l&&c)l.innerHTML=itemPickRows(c);return}
   if(t.dataset.ui==='sq'){S.sq=t.value;const c=cur(),l=$('#sqlist');if(l&&c&&(c.cr||c.lvl||(S.ov&&['grant','prep'].includes(S.ov.ctx))))l.innerHTML=spellRows(c)}
  if(t.dataset.ui==='crName'){const c=cur();if(c&&c.cr){c.cr.name=t.value;save(c)}}

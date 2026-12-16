@@ -36,6 +36,14 @@ R = [
   "Items have a Bulk value; 10 light (L) items count as 1 Bulk, and negligible items count for nothing.\n\n• You're **encumbered** when you carry more than 5 + your Strength modifier: clumsy 1 and −10 feet to all your Speeds.\n• You can't carry more than 10 + your Strength modifier.\n\nPath-Doer tracks this for you on the Gear tab."),
  ("Shield Block", "Combat",
   "Reaction, needs a raised shield (Raise a Shield is 1 action and lasts until the start of your next turn).\n\nWhen you'd take physical damage from an attack, the shield absorbs damage up to its **Hardness**. You and the shield each take whatever is left.\n\nAt its broken threshold the shield is **broken** and gives no AC bonus until repaired; at 0 HP it's destroyed."),
+ ("Reloading and ammunition", "Combat",
+  "A weapon's **reload** number is how many Interact actions it takes to load it again after a shot. Reload 0 means drawing and firing are one action (bows, slings).\n\n• **Capacity** weapons have several barrels or chambers. After a shot, turning to the next loaded one is an Interact action; each empty one is reloaded separately.\n• **Combination** weapons have a gun half and a melee half. Switching between them is an Interact action, and the gun stays loaded while you fight in melee.\n• Ammunition is used up when it's fired. Special ammunition (like a glue bullet) is loaded the same way and is gone after the shot."),
+ ("Staves", "Magic",
+  "During your daily preparations you can prepare **one staff**. It gets charges equal to the highest rank of spell slot you have, and the charges are gone at your next preparations.\n\n• **Prepared casters** can also give up one spell slot to add charges equal to its rank.\n• Casting a spell from the staff costs charges equal to the spell's rank; cantrips are free. The spell must be on your spell list.\n• **Spontaneous casters** can instead spend 1 charge and one of their own spell slots of the same rank."),
+ ("Wands", "Magic",
+  "A wand holds one spell at a set rank. You can cast it **once per day** (the spell must be on your spell list).\n\n**Overcharge:** after the daily use you can cast it once more. Then attempt a **DC 10 flat check**: on a success the wand is broken, on a failure it's destroyed. Overcharging a wand that was already overcharged today destroys it without casting.\n\nA broken wand can't be used until it's repaired."),
+ ("Scrolls", "Magic",
+  "A scroll holds one spell at a set rank. Hold it in one hand and Cast the Spell with the normal number of actions; the spell must be on your spell list, and you use your own spell attack and DC.\n\nThe scroll is used up after one casting."),
 ]
 out = [{'i': f'r{i+1:x}', 'n': n, 'k': 'rule', 'c': c, 'd': d} for i, (n, c, d) in enumerate(R)]
 json.dump(out, open(OUT + '/rules.json', 'w'), ensure_ascii=False, separators=(',', ':'))
