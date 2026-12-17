@@ -126,3 +126,5 @@ with sync_playwright() as p:
     pg.screenshot(path=OUT + "/guns.png")
     b.close()
 print("\nERRORS:", errors)
+import sys
+sys.exit(1 if errors else 0)

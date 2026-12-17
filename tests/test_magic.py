@@ -179,3 +179,5 @@ with sync_playwright() as p:
     ok("Drain Familiar" in main(pg) and "Drain Bonded Item" not in main(pg), "familiar thesis: Drain Familiar")
     b.close()
 print("\nERRORS:", errors)
+import sys
+sys.exit(1 if errors else 0)

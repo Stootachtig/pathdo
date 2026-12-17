@@ -1,0 +1,2 @@
+# Browser tests (Playwright for Python). The pipeline installs this; locally: pip install -r tests/requirements.txt
+playwright==1.63.0

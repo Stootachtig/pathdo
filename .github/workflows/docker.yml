@@ -23,8 +23,92 @@ concurrency:
   group: docker-${{ github.ref }}
   cancel-in-progress: true
 
+# The image is only built and published when every check below passes, so a mistake
+# (in the code, or in a monthly library update) never reaches the live site.
 jobs:
+  lint:
+    name: Code checker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: scripts/lint/check.sh
+
+  app-tests:
+    name: App test ${{ matrix.test }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [test_app, test_effects, test_gear, test_library, test_levelup, test_creator, test_spells,
+               test_grants, test_wake, test_casting, test_strikes, test_actions, test_exemplar, test_guns, test_magic]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: tests/requirements.txt
+      - name: Install the test browser
+        run: |
+          pip install -r tests/requirements.txt
+          python -m playwright install --with-deps chromium
+      - name: Run ${{ matrix.test }} (once more if it fails, to rule out a slow runner)
+        env:
+          OUT_DIR: ${{ runner.temp }}
+        run: |
+          python -m http.server 8765 --directory public >/dev/null 2>&1 &
+          sleep 1
+          python tests/${{ matrix.test }}.py || { echo "::warning::${{ matrix.test }} failed once, trying again"; python tests/${{ matrix.test }}.py; }
+
+  server-tests:
+    name: Server test ${{ matrix.test }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - test: test_server
+            env: "INVITE_CODE=dragon\nADMIN_USERS=boss\nPATHDOER_PORT=8090"
+            url: http://localhost:8090/
+          - test: test_admin
+            env: "INVITE_CODE=\nADMIN_USERS=boss\nPATHDOER_PORT=8091"
+            url: http://localhost:8091/
+    env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.dev.yml
+      SERVER_URL: ${{ matrix.url }}
+      COMPOSE_DIR: .
+      OUT_DIR: ${{ runner.temp }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: tests/requirements.txt
+      - name: Install the test browser
+        run: |
+          pip install -r tests/requirements.txt
+          python -m playwright install --with-deps chromium
+      - name: Start a fresh server and database from this code
+        run: |
+          printf "POSTGRES_PASSWORD=ci-test-password-1234567890\nCOOKIE_SECURE=false\nALLOW_SIGNUP=true\nOPEN_SIGNUP=false\nINVITE_DAYS=14\n${{ matrix.env }}\n" > .env
+          docker compose up -d --build --wait
+      - name: Run ${{ matrix.test }} (on a fresh database once more if it fails)
+        run: |
+          python tests/${{ matrix.test }}.py || {
+            echo "::warning::${{ matrix.test }} failed once, trying again on a fresh database"
+            docker compose down -v && docker compose up -d --wait
+            python tests/${{ matrix.test }}.py; }
+      - name: Server log
+        if: failure()
+        run: docker compose logs app
+
   build:
+    name: Build and publish image
+    needs: [lint, app-tests, server-tests]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

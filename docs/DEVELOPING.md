@@ -21,7 +21,7 @@ The front-end detects which mode it is in: the server injects `window.PD_SERVER 
 
 ```
 public/
-  index.html            the whole front-end: HTML, CSS and JS in one file (~1,000 lines, no build step)
+  index.html            the whole front-end: HTML, CSS and JS in one file (~330 KB, no build step; one inline <script>)
   lib/*.json            rules library (generated, ~10 MB, ~2.5 MB gzipped)
   sw.js                 service worker (offline cache; __BUILD__ is replaced per build)
   manifest.webmanifest  PWA manifest
@@ -32,9 +32,10 @@ server/
 scripts/
   buildlib.py           builds public/lib/*.json from the Foundry VTT PF2e dataset
   rules_cards.py        writes public/lib/rules.json (hand-written quick rules cards)
-tests/                  end-to-end browser tests (Playwright, Python)
+  lint/check.sh         code checker (ESLint) for the app script, service worker and server; settings in lint/eslint.config.mjs
+tests/                  end-to-end browser tests (Playwright, Python); requirements.txt pins Playwright
 .github/workflows/
-  docker.yml            build and push the multi-arch image to GHCR
+  docker.yml            checks (code checker, app tests, server tests), then build and push the multi-arch image to GHCR
   library.yml           monthly / manual rules-library refresh
 Dockerfile
 docker-compose.yml      production: app + Postgres 17 + volume
@@ -272,7 +273,13 @@ Or run **Actions › Update rules library › Run workflow**. It also runs on th
 `.github/workflows/docker.yml`:
 
 - **Triggers:** pushes to `main`, tags `v*`, pull requests (build only, no push), and manual runs.
-- **Steps:** syntax-checks the server and validates the library JSON, then builds `linux/amd64` and `linux/arm64` with Buildx/QEMU and pushes to `ghcr.io/stootachtig/pathdo` using the workflow's `GITHUB_TOKEN`. There are no extra secrets.
+- **Checks first (they gate the build):**
+  - *Code checker:* `scripts/lint/check.sh`. Errors (unknown names, duplicate keys or functions, unreachable code…) fail; unused names are only warnings.
+  - *App tests:* every browser test in `tests/` except the server ones, each in its own parallel job against `public/` served on port 8765.
+  - *Server tests:* `test_server` and `test_admin`, each on a fresh stack built from the checkout (`COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml`, `docker compose up --build --wait`). The server log is printed when one fails.
+  - A failing test is run once more before the job fails (server tests on a fresh database, because of the sign-in rate limit), so a slow runner doesn't block a deploy. A real mistake fails twice.
+  - `test_update` isn't in the pipeline (it needs two images with different build ids); run it by hand when touching the update notice.
+- **Only when all checks pass:** the build job syntax-checks the server and validates the library JSON, then builds `linux/amd64` and `linux/arm64` with Buildx/QEMU and pushes to `ghcr.io/stootachtig/pathdo` using the workflow's `GITHUB_TOKEN`. There are no extra secrets.
 - **Tags:** `latest` (default branch), `0.1.<run number>` (default branch), `sha-<short>`, `X.Y.Z` from `vX.Y.Z` tags, and `pr-N` (not pushed).
 
 **Build numbers and automatic deploys.** Every build from `main` gets the tag `0.1.<n>`, where `n` is the workflow's run number, so it only goes up. The live site (pathdo.natpakker.nl) runs on Kubernetes with Argo CD, whose image updater follows the highest semver tag in GHCR. Each push to `main` is therefore deployed automatically, with no server-side change. Don't push `v*` tags of 0.2 or higher unless you mean to switch to manual releases: they would outrank the build numbers.
@@ -285,6 +292,8 @@ git tag v1.0.0 && git push origin v1.0.0
 
 Then pin it on a compose server with `PATHDOER_TAG=1.0.0` in `.env`.
 
+**When a check fails** no image is built, so Argo CD keeps running the previous version and the live site is unaffected. The run shows a red cross in the Actions tab and GitHub emails whoever pushed (for the monthly library update: whoever last enabled that workflow). Fix and push again; for a library update that broke a test, the library commit is already on `main`, so the fix is a normal code change or a revert of that commit.
+
 Deploying an update: `docker compose pull && docker compose up -d`. If the package is ever made private, servers need `docker login ghcr.io` with a token that has only `read:packages`.
 
 ## 9. Tests
@@ -292,7 +301,7 @@ Deploying an update: `docker compose pull && docker compose up -d`. If the packa
 `tests/` holds end-to-end tests: Python with Playwright and a headless Chromium.
 
 ```bash
-pip install playwright && python -m playwright install chromium
+pip install -r tests/requirements.txt && python -m playwright install chromium
 ```
 
 | Test | What it covers |
