@@ -1512,7 +1512,7 @@ function learnPlan(c,to){const C=casterOf(c.cls);if(!C||C.list==='prep')return n
  const newRank=maxRank(c.cls,to)>maxRank(c.cls,to-1)&&maxRank(c.cls,to)<10?maxRank(c.cls,to):0;
  if(C.list==='rep'){const per={};let n=0;for(let r=1;r<=9;r++){const d=Math.max(0,b[r]-a[r]);if(d){per[r]=d;n+=d}}return {C,n,per,ranks:Object.keys(per).map(Number),newRank}}
  const ranks=[];for(let r=1;r<=9;r++)if(b[r])ranks.push(r);return {C,n:C.grow||0,per:null,ranks,newRank}}
-function plural(n,w){return n+' '+w+(n===1?'':'s')}
+function plural_(n,w){return n+' '+w+(n===1?'':'s')}
 const DEF_PROG={anc:[1,5,9,13,17],cls:[1,2,4,6,8,10,12,14,16,18,20],gen:[3,7,11,15,19],skf:[2,4,6,8,10,12,14,16,18,20],ski:[3,5,7,9,11,13,15,17,19],ft:[]};
 const PROFKEYS=[['perception','Perception'],['fortitude','Fortitude'],['reflex','Reflex'],['will','Will'],['classDC','Class DC'],['spell','Spell attack and DC'],['unarmed','Unarmed attacks'],['simple','Simple weapons'],['martial','Martial weapons'],['advanced','Advanced weapons'],['unarmored','Unarmored defense'],['light','Light armor'],['medium','Medium armor'],['heavy','Heavy armor']];
 const PROFN=Object.fromEntries(PROFKEYS);
