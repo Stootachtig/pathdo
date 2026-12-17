@@ -57,7 +57,7 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Run ${{ matrix.test }} (once more if it fails, to rule out a slow runner)
         env:
-          OUT_DIR: ${{ runner.temp }}
+          OUT_DIR: /tmp
         run: |
           python -m http.server 8765 --directory public >/dev/null 2>&1 &
           sleep 1
@@ -80,7 +80,7 @@ jobs:
       COMPOSE_FILE: docker-compose.yml:docker-compose.dev.yml
       SERVER_URL: ${{ matrix.url }}
       COMPOSE_DIR: .
-      OUT_DIR: ${{ runner.temp }}
+      OUT_DIR: /tmp
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
