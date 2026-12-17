@@ -75,7 +75,12 @@ async function migrate() {
       used_at timestamptz,
       revoked boolean not null default false
     );
+    create table if not exists settings (
+      key text primary key,
+      value text not null default ''
+    );
   `);
+  await loadSettings();
   if (ADMINS.length) await pool.query('update users set is_admin = true where lower(username) = any($1) and not is_admin', [ADMINS]);
   await pool.query('delete from sessions where expires_at < now()');
 }
@@ -142,16 +147,37 @@ function limited(req) {
   return a.length > 20;
 }
 
+// ---------- settings kept in the database (changed by admins in the app) ----------
+// goatcounter: the address of the GoatCounter site that counts usage (empty = no counting).
+// Re-read every minute so all copies of the server agree after an admin changes it.
+const settings = { goatcounter: '' };
+async function loadSettings() {
+  const r = await pool.query('select key, value from settings');
+  for (const row of r.rows) if (row.key in settings) settings[row.key] = row.value;
+}
+setInterval(() => loadSettings().catch(e => log('settings reload failed', e.message)), 60e3).unref();
+// Only a plain https address of a site is accepted, e.g. https://pathdo.goatcounter.com
+function goatcounterOrigin(v) {
+  const t = String(v || '').trim();
+  if (!t) return '';
+  let u; try { u = new URL(/^https?:\/\//i.test(t) ? t : 'https://' + t); } catch { return null; }
+  if (u.protocol !== 'https:' || u.username || u.password || !/^[a-z0-9.-]+$/i.test(u.hostname) || !u.hostname.includes('.')) return null;
+  return u.origin.toLowerCase();
+}
+
 // ---------- http helpers ----------
-const SEC_HEADERS = {
-  'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'same-origin',
-  'X-Frame-Options': 'SAMEORIGIN',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; manifest-src 'self'; worker-src 'self'; frame-ancestors 'self'"
-};
+function secHeaders() {
+  const gc = settings.goatcounter ? ' ' + settings.goatcounter : '';
+  return {
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'same-origin',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Content-Security-Policy': `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:${gc}; connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com${gc}; manifest-src 'self'; worker-src 'self'; frame-ancestors 'self'`
+  };
+}
 function send(res, status, body, type = 'application/json; charset=utf-8', extra = {}) {
   const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
-  res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', ...SEC_HEADERS, ...extra });
+  res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', ...secHeaders(), ...extra });
   res.end(data);
 }
 const fail = (res, status, error) => send(res, status, { error });
@@ -183,7 +209,7 @@ function loadStatic(rel) {
 function serveStatic(req, res, rel) {
   const f = loadStatic(rel);
   if (!f) return false;
-  const hdr = { 'Content-Type': f.type, ETag: f.etag, Vary: 'Accept-Encoding', ...SEC_HEADERS,
+  const hdr = { 'Content-Type': f.type, ETag: f.etag, Vary: 'Accept-Encoding', ...secHeaders(),
     'Cache-Control': rel.startsWith('icons/') ? 'public, max-age=86400' : 'no-cache' };
   if (req.headers['if-none-match'] === f.etag) { res.writeHead(304, hdr); res.end(); return true; }
   const gz = f.gz && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
@@ -202,7 +228,7 @@ async function api(req, res, url) {
   // state-changing calls must come from the app itself (custom header blocks cross-site form posts)
   if (req.method !== 'GET' && req.headers['x-pd'] !== '1') return fail(res, 403, 'Missing app header.');
 
-  if (p === '/api/config' && req.method === 'GET') return send(res, 200, { signup: SIGNUP, invite: !!INVITE || (!OPEN && !(await emptyServer())), build: BUILD });
+  if (p === '/api/config' && req.method === 'GET') return send(res, 200, { signup: SIGNUP, invite: !!INVITE || (!OPEN && !(await emptyServer())), build: BUILD, count: settings.goatcounter });
 
   if (p === '/api/register' && req.method === 'POST') {
     if (limited(req)) return fail(res, 429, 'Too many attempts. Try again in a few minutes.');
@@ -320,6 +346,16 @@ async function meInfo(id) {
 
 // ---------- admin API (admins only) ----------
 async function adminApi(req, res, p, me) {
+  if (p === '/api/admin/settings' && req.method === 'GET') return send(res, 200, { goatcounter: settings.goatcounter });
+  if (p === '/api/admin/settings' && req.method === 'PUT') {
+    const b = await readJson(req);
+    const gc = goatcounterOrigin(b.goatcounter);
+    if (gc === null) return fail(res, 400, 'Use the address of your GoatCounter site, like https://pathdo.goatcounter.com');
+    await pool.query("insert into settings (key, value) values ('goatcounter', $1) on conflict (key) do update set value = excluded.value", [gc]);
+    settings.goatcounter = gc;
+    log(`usage counting ${gc ? 'set to ' + gc : 'turned off'} by ${me.username}`);
+    return send(res, 200, { goatcounter: gc });
+  }
   if (p === '/api/admin/users' && req.method === 'GET') {
     const r = await pool.query(`select u.id, u.username, u.is_admin, u.created_at, u.last_seen, u.invited_with, u.must_change,
         count(c.id) filter (where not c.deleted) as characters

@@ -99,7 +99,7 @@ Compose-only variables (`.env`): `POSTGRES_PASSWORD`, `PATHDOER_PORT` (host port
 `server/server.js` uses plain `node:http` with no framework. Responsibilities:
 
 - **Static files** from `public/`, held in memory, gzip-compressed, with an ETag. `lib/` and `icons/` are cached for 1 day, everything else is `no-cache`. Unknown paths without an extension return `index.html`.
-- **Security headers:** CSP (allows Google Fonts, plus inline script and style because the front-end is one file), `nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`.
+- **Security headers:** CSP (allows Google Fonts, plus inline script and style because the front-end is one file; when usage counting is on, also the GoatCounter site for `connect-src` and `img-src`), `nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`.
 - **Auth:**
   - passwords are hashed with scrypt (`node:crypto`)
   - sessions are random 32-byte tokens in the `sessions` table, sent as an `HttpOnly`, `SameSite=Lax` cookie `pd_session`
@@ -128,7 +128,7 @@ All responses are JSON. Errors look like `{"error": "human readable message"}`.
 
 | Method and path | Auth | Body / query | Returns |
 |---|---|---|---|
-| `GET /api/config` | – | – | `{signup, invite, build}` (`invite`: a code is needed to sign up) |
+| `GET /api/config` | – | – | `{signup, invite, build, count}` (`invite`: a code is needed to sign up; `count`: GoatCounter address or empty) |
 | `POST /api/register` | – | `{username, password, invite?}` | `{username, admin, mustChange}` and sets the session cookie. `invite` is the shared code or a one-time code (case-insensitive); a one-time code is consumed in the same transaction. |
 | `POST /api/login` | – | `{username, password}` | `{username, admin, mustChange}` and sets the session cookie |
 | `POST /api/logout` | cookie | – | `{ok}` and clears the cookie |
@@ -144,6 +144,8 @@ All responses are JSON. Errors look like `{"error": "human readable message"}`.
 | `GET /api/admin/invites` | admin | – | `{days, invites: [{code, note, by, created, expires, usedBy, usedAt, revoked, state}]}` (`state`: open, used, off, expired; newest 200) |
 | `POST /api/admin/invites` | admin | `{note?}` | `{code, note, expires}` |
 | `POST /api/admin/invites/:code/off` | admin | – | `{ok}` (switches off an unused invite) |
+| `GET /api/admin/settings` | admin | – | `{goatcounter}` |
+| `PUT /api/admin/settings` | admin | `{goatcounter}` | `{goatcounter}`: saved as a plain `https://host` address (anything else is refused); empty turns counting off. Kept in the `settings` table and re-read every minute, so all server copies agree |
 
 Invite links are `/?invite=CODE`: the app opens sign-up with the code filled in and removes it from the address bar.
 
@@ -276,7 +278,7 @@ Or run **Actions › Update rules library › Run workflow**. It also runs on th
 - **Checks first (they gate the build):**
   - *Code checker:* `scripts/lint/check.sh`. Errors (unknown names, duplicate keys or functions, unreachable code…) fail; unused names are only warnings.
   - *App tests:* every browser test in `tests/` except the server ones, each in its own parallel job against `public/` served on port 8765.
-  - *Server tests:* `test_server` and `test_admin`, each on a fresh stack built from the checkout (`COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml`, `docker compose up --build --wait`). The server log is printed when one fails.
+  - *Server tests:* `test_server`, `test_admin` and `test_usage`, each on a fresh stack built from the checkout (`COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml`, `docker compose up --build --wait`). The server log is printed when one fails.
   - A failing test is run once more before the job fails (server tests on a fresh database, because of the sign-in rate limit), so a slow runner doesn't block a deploy. A real mistake fails twice.
   - `test_update` isn't in the pipeline (it needs two images with different build ids); run it by hand when touching the update notice.
 - **Only when all checks pass:** the build job syntax-checks the server and validates the library JSON, then builds `linux/amd64` and `linux/arm64` with Buildx/QEMU and pushes to `ghcr.io/stootachtig/pathdo` using the workflow's `GITHUB_TOKEN`. There are no extra secrets.
@@ -318,6 +320,7 @@ pip install -r tests/requirements.txt && python -m playwright install chromium
 | `test_guns.py` | Gunslinger: choose a Way, the round 1 deed reminder, reload move and deeds; Shoot and Reload with loaded/empty, ammo counted from Gear (library rounds come in 10s), the Way's reload move, special ammo picked in the ammo window (falls back to normal when it runs out), Don't count ammo, out of ammo, combination weapon Gun/Melee (melee damage, critical fusion note), capacity weapons with one dot per barrel |
 | `test_magic.py` | Wizard and magic items: choosing the arcane thesis; staves (prepare with charges from the highest rank, give up a prepared spell, cast with charges, cantrips free, undo, refills the same way at Rest, makeshift staff only from given-up spells); scrolls (choose the spell, renamed, used up: struck through on Play and in Gear); wands (daily casting, overcharge, flat check, broken and repaired); Drain Bonded Item; rest; Staff Nexus makeshift staff; Spell Blending (2 slots for a higher one, a slot for 2 cantrips); Spell Substitution; Experimental Spellshaping; Drain Familiar |
 | `test_exemplar.py` | Exemplar: adding ikons, Shift Immanence (free once at initiative, then 1 action), immanence in the numbers (+2 spirit on the linked Strike, +1 status to attacks, +10 Speed), transcendence returns the spark, imbued ikon feats |
+| `test_usage.py` | Self-hosted: usage counting with GoatCounter. Admin › Usage saves the address (wrong ones refused), counting starts when the app is next opened, screens and feature use are counted (never names, usernames or typed text), a screen counts once while you stay on it, "Don't count my usage" per device, the sign-in line, and an empty address turns it off. GoatCounter is never contacted: the test answers its requests. Needs a fresh server like `test_admin` (port 8092) |
 | `test_update.py` | Self-hosted: the "new version available" notice after the server is updated (needs two local images with different `BUILD_ID`) |
 | `test_wake.py` | Keep-screen-on button on Play (Screen Wake Lock, with a stand-in lock): on/off, taken again when the app is visible again, remembered per device, message when the browser refuses |
 | `test_spells.py` | Per-class spell counts (repertoire, spellbook, familiar, dirge, prepared casters), spells-per-day tables, new spells during level-up and the checklist line for unpicked spells |
@@ -369,3 +372,13 @@ Optional environment variables: `APP_URL`, `SERVER_URL`, `COMPOSE_DIR`, `OUT_DIR
 ## 12. Licensing
 
 The rules content is Pathfinder Second Edition Remaster material under the ORC License. The app shows the ORC notice and attribution under **Rules › About the library**, and they are repeated in the README. Path-Doer is not published, endorsed or approved by Paizo. Keep the notice and attribution if you redistribute.
+
+## Usage counting (GoatCounter)
+
+Self-hosted only, and off until an admin enters a GoatCounter address in **Admin › Usage** (stored in the `settings` table, no deploy change needed).
+The front-end (`gcSend`, `gcScreen`, `gcAct` in `index.html`) then counts:
+
+- **screens** as pages: `/sign-in`, `/characters`, `/play`, `/sheet/<tab>`, `/rules`, `/create`, `/level-up`, `/edit`, `/settings`, `/admin` … (once per screen while you stay on it)
+- **features** as events, from a fixed list of button actions (`GC_EV`): new character, level-up finished, cast (and from a staff, wand or scroll), rest, next turn, conditions, effects, pinned actions and gear, gun buttons, Exemplar spark, wizard thesis options, library "add" buttons, settings switches; a rules search once per visit
+
+Never sent: usernames, character names, anything typed (search text included). No cookies. Counting is skipped in the Claude artifact, in automated browsers (unless `window.PD_GC_TEST`), on devices with **Settings › Don't count my usage**, and until the app is reopened after the address changes (the page's CSP only allows the address it was loaded with). Requests go straight from the browser to GoatCounter's `/count` endpoint (`sendBeacon`, `fetch` as fallback); a failure is ignored.

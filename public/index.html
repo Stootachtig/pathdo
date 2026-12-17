@@ -597,6 +597,7 @@ function serverCol(){
 }
 async function connectServer(){
  try{S.cfg=await api('GET','/api/config')}catch(e){S.cfg={signup:true,invite:false}}
+ GC.boot=S.cfg.count||'';
  S.build=window.PD_BUILD||S.cfg.build||'';if(S.cfg.build&&S.build&&S.cfg.build!==S.build)S.newVersion=true;watchVersion();
  inviteFromUrl();
  try{const me=await api('GET','/api/me');S.user=me.username;S.admin=!!me.admin;if(me.mustChange){S.view='pwNew'}}
@@ -610,7 +611,7 @@ function inviteFromUrl(){const u=new URL(location.href),code=u.searchParams.get(
  u.searchParams.delete('invite');history.replaceState(null,'',u.pathname+u.search+u.hash)}
 function vLogin(){
  const reg=S.loginMode==='register',cfg=S.cfg||{};
- return `<div class="list" style="max-width:420px"><div style="padding:24px 4px 4px;display:flex;flex-direction:column;gap:4px"><div class="lab" style="color:var(--gold)">Path-Doer</div><h1 class="serif" style="font-size:30px">${reg?'Create an account':'Sign in'}</h1><div class="mute" style="font-size:14px">${reg&&S.inviteLink?'You\'ve been invited. Choose a username and password to create your account.':'Your characters are saved on this server and stay the same on all your devices.'}</div></div>
+ return `<div class="list" style="max-width:420px"><div style="padding:24px 4px 4px;display:flex;flex-direction:column;gap:4px"><div class="lab" style="color:var(--gold)">Path-Doer</div><h1 class="serif" style="font-size:30px">${reg?'Create an account':'Sign in'}</h1><div class="mute" style="font-size:14px">${reg&&S.inviteLink?'You\'ve been invited. Choose a username and password to create your account.':'Your characters are saved on this server and stay the same on all your devices.'}</div>${cfg.count?'<div class="mute" style="font-size:12px">Path-Doer counts anonymous usage (no cookies, nothing about you). You can turn it off in Settings.</div>':''}</div>
  <form class="card" id="loginForm" autocomplete="on">
  ${cfg.signup?`<div class="seg"><button type="button" data-a="loginMode" data-v="login" aria-pressed="${!reg}">Sign in</button><button type="button" data-a="loginMode" data-v="register" aria-pressed="${reg}">New account</button></div>`:''}
  <label class="fld"><span>Username</span><input class="in" id="lgUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required value="${esc((S.lg||{}).u||'')}"></label>
@@ -633,6 +634,28 @@ function busyField(){const a=document.activeElement;if(a&&a.closest('#app,#sheet
 /* self-hosted: notice when a new version is live, so nobody keeps using an old copy */
 function watchVersion(){if(!S.build)return;const check=async()=>{try{const r=await fetch('/healthz',{cache:'no-store'});const j=await r.json();if(j.build&&j.build!==S.build&&!S.newVersion){S.newVersion=true;render(true)}}catch(e){}};
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});window.addEventListener('focus',check);}
+/* ---------- usage counting (GoatCounter, self-hosted version only) ----------
+   Counts which screens are opened and which features are used, never names, characters or anything typed.
+   Off unless an admin set a GoatCounter address (Admin › Usage), on a device where "Don't count my usage" is on,
+   in the Claude artifact, and in automated browsers (tests). Nothing waits for it: a failed count is ignored. */
+const GC={last:'',rq:0,boot:''};  // boot: the address when the app was opened (the browser only allows that one until it's opened again)
+function gcOn(){try{return !!(SRV&&S.cfg&&S.cfg.count&&S.cfg.count===GC.boot&&localStorage.getItem('pd-nocount')!=='1'&&(!navigator.webdriver||window.PD_GC_TEST))}catch(e){return false}}
+function gcSend(path,title,event){if(!gcOn())return;try{
+ const u=S.cfg.count+'/count?p='+encodeURIComponent(path)+'&t='+encodeURIComponent(title)+(event?'&e=true':'')+(!GC.last&&!event&&document.referrer&&!document.referrer.startsWith(location.origin)?'&r='+encodeURIComponent(document.referrer):'')+'&s='+encodeURIComponent([screen.width,screen.height,window.devicePixelRatio||1].join(','))+'&rnd='+Math.random().toString(36).slice(2);
+ if(!(navigator.sendBeacon&&navigator.sendBeacon(u)))fetch(u,{mode:'no-cors',keepalive:true,credentials:'omit'}).catch(()=>{})}catch(e){}}
+const GC_VIEWS={login:'/sign-in',pwNew:'/new-password',account:'/account',admin:'/admin',list:'/characters',import:'/import',edit:'/edit',lvl:'/level-up',create:'/create',pbUpdate:'/pathbuilder-update'};
+function gcScreen(){if(!gcOn())return;let p=GC_VIEWS[S.view];if(!p)p=cur()?'/'+(S.tab||'play')+(S.tab==='sheet'&&S.stab?'/'+S.stab:''):'/characters';if(S.ov==='settings')p='/settings';
+ if(p===GC.last)return;const t=p.slice(1).split('/').map(x=>x.charAt(0).toUpperCase()+x.slice(1).replace(/-/g,' ')).join(' › ');gcSend(p,t,false);GC.last=p}
+/* features: the button's action → the name it's counted under (only counts, nothing about what was picked) */
+const GC_EV={crDone:'new-character-guided',newQuick:'new-character-quick',doImport:'import-characters',sample:'sample-character',lvDone:'level-up-finished',pbApply:'pathbuilder-update',export:'export-characters',
+ castGo:()=>{const o=S.ov&&S.ov.cast;if(!o)return '';if(o.item){const c=cur(),it=c&&c.items.find(i=>i.id===o.item);return 'cast-from-'+((it&&magicKind(it))||'item')}return 'cast-spell'},
+ restGo:'rest',next:'next-turn',endFight:'end-fight',block:'shield-block',addCond:'add-condition',applyCond:'add-condition',addEff:'add-effect',libFx:'add-effect',
+ actUse:'use-pinned-action',actPin:'pin-action',actPickAdd:'pin-action',itUse:'use-pinned-gear',itPin:'pin-gear',spPin:'pin-spell',innUse:'use-innate-spell',
+ gunShoot:'gun-shoot',gunReload:'gun-reload',gunWay:'gun-way-reload',gunMode:'gun-switch-melee-ranged',sparkShift:'exemplar-shift-spark',transcend:'exemplar-transcend',
+ staffGo:'prepare-staff',drainGo:'drain-bonded-item',substGo:'spell-substitution',blendTo:'spell-blending',
+ libAddItem:'library-add-gear',libAddStrike:'library-add-strike',libAddSpell:'library-add-spell',libAddFeat:'library-add-feat',
+ wake:'keep-screen-on',addFist:'add-fist-strike',setTog:t=>'setting-'+String(t.dataset.k||'').replace(/[A-Z]/g,m=>'-'+m.toLowerCase())};
+function gcAct(t){if(!gcOn())return;const k=GC_EV[t.dataset.a];if(!k)return;const n=typeof k==='function'?k(t):k;if(n)gcSend(n,n.charAt(0).toUpperCase()+n.slice(1).replace(/-/g,' '),true)}
 function render(force){
  if(!force&&busyField()){needRender=true;return}
  needRender=false;
@@ -656,6 +679,7 @@ function render(force){
  if(S.editFocus&&S.view==='edit'){const t=$('#ed-'+S.editFocus);S.editFocus=null;if(t)setTimeout(()=>{const w=[...document.querySelectorAll('#ed-weapons + section [data-d$=".name"]')];const it=w.filter(x=>x.value===S.editName).pop()||w[w.length-1];S.editName=null;(it||t).scrollIntoView({block:'center'});if(it)it.focus()},0)}
  $('#sheet').innerHTML=S.ov?vOverlay(c):'';
  if(S.view==='lvl'){const a=document.querySelector('.lvl .kinds [aria-pressed=true]');if(a){const k=a.parentElement;k.scrollLeft=a.offsetLeft-k.clientWidth/2+a.clientWidth/2}}
+ gcScreen();
 }
 function syncText(){return {loading:'Connecting…',cache:'Showing saved copy, checking for updates…',synced:SRV?'Signed in as '+(S.user||'')+' · saved on your server, the same on all your devices':'Saved online · the same on all your devices',local:'Saved on this device only (sign in to Claude to sync)',viewer:'Saved on this device only (your access lets you use the app, not save online)',error:"Couldn't reach online storage. Changes may not be saved."}[S.sync]}
 function syncLine(){const el=$('#sync');if(el)el.textContent=syncText()}
@@ -701,7 +725,7 @@ function inviteUrl(code){return location.origin+'/?invite='+encodeURIComponent(c
 function invState(i){return i.state==='used'?`<span style="color:var(--green)">Used by <b>${esc(i.usedBy)}</b> · ${dShort(i.usedAt)}</span>`:i.state==='off'?'<span class="mute">Switched off</span>':i.state==='expired'?'<span class="mute">Expired '+dShort(i.expires)+'</span>':`<span style="color:var(--gold)">Open · until ${dShort(i.expires)}</span>`}
 function vAdmin(){const D=S.adm||{},tab=D.tab||'inv';
  let h=`<div class="list" style="max-width:640px"><div class="row"><button class="btn line sm" data-a="toList" aria-label="Back">${ICON.back}</button><h1 class="serif" style="font-size:26px;flex:1">Admin</h1></div>
- <div class="seg"><button data-a="admTab" data-v="inv" aria-pressed="${tab==='inv'}">Invites</button><button data-a="admTab" data-v="acc" aria-pressed="${tab==='acc'}">Accounts${D.users?' ('+D.users.length+')':''}</button></div>`;
+ <div class="seg"><button data-a="admTab" data-v="inv" aria-pressed="${tab==='inv'}">Invites</button><button data-a="admTab" data-v="acc" aria-pressed="${tab==='acc'}">Accounts${D.users?' ('+D.users.length+')':''}</button><button data-a="admTab" data-v="use" aria-pressed="${tab==='use'}">Usage</button></div>`;
  if(D.err)h+=`<div class="card" role="alert" style="color:var(--red)">${esc(D.err)}</div>`;
  if(tab==='inv'){
   h+=`<div class="card" style="gap:8px"><span class="lab">New invite</span><div class="mute" style="font-size:14px">Each code works once and stays open for ${D.days||14} days.</div>
@@ -714,6 +738,12 @@ function vAdmin(){const D=S.adm||{},tab=D.tab||'inv';
   else{h+=`<div class="lab" style="padding:4px 4px 0">All invites</div>`;for(const i of L)h+=`<div class="card" style="gap:6px;padding:12px 14px"><div class="row" style="justify-content:space-between;gap:8px"><b style="letter-spacing:.04em">${esc(i.code)}</b><span style="font-size:13px;text-align:right">${invState(i)}</span></div>
    ${i.note||i.by?`<div class="mute" style="font-size:13px">${i.note?'For '+esc(i.note):''}${i.note&&i.by?' · ':''}${i.by?'made by '+esc(i.by)+' on '+dShort(i.created):''}</div>`:''}
    ${i.state==='open'?`<div class="row" style="gap:8px"><button class="btn line sm" data-a="invShare" data-code="${esc(i.code)}">Share</button><button class="btn line sm" data-a="invCopy" data-code="${esc(i.code)}">Copy link</button><span style="flex:1"></span><button class="btn line sm" data-a="invOff" data-code="${esc(i.code)}">Switch off</button></div>`:''}</div>`}
+ } else if(tab==='use'){const gc=D.gc==null?((S.cfg||{}).count||''):D.gc;
+  h+=`<div class="card" style="gap:10px"><span class="lab">Usage counting (GoatCounter)</span>
+  <div style="font-size:14px">Counts visits, which screens are opened and which features are used, per day. No cookies, no usernames, no character names, nothing that's typed.</div>
+  <label class="fld"><span>Address of your GoatCounter site</span><input class="in" id="gcUrl" placeholder="https://pathdo.goatcounter.com" value="${esc(gc)}" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url"></label>
+  <div class="mute" style="font-size:13px">Leave it empty to stop counting. Players can turn counting off for their own device in Settings.</div>
+  <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn gold" data-a="admGc">Save</button>${gc?`<a class="btn line" href="${esc(gc)}" target="_blank" rel="noopener">Open the numbers</a>`:''}</div></div>`;
  } else {
   const U=D.users;
   if(!U)h+=`<div class="card mute">Loading…</div>`;
@@ -770,7 +800,8 @@ function vSettings(c){const st=c.settings||{};const tog=(k,label,help)=>`<div cl
  return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Settings"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Settings</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
  <span class="lab">For ${esc(c.name)}</span>${tog('hideHero','Hide hero points','For groups that don\'t use hero points.')}${tog('noAmmo','Don\'t count ammo','Normal bullets, bolts and arrows aren\'t used up. Special ammo still is.')}
  <div class="row" style="justify-content:space-between;gap:12px"><div><b>Fist Strike</b><div class="mute" style="font-size:13px">Punch: 1d4 bludgeoning, agile, finesse, nonlethal.</div></div>${hasUnarmed(c)?`<span class="mute" style="flex:none;font-size:14px">✓ Added</span>`:`<button class="btn line sm" style="flex:none" data-a="addFist">Add Fist Strike</button>`}</div>
- ${WL.ok?`<span class="lab" style="margin-top:6px">On this device</span><div class="row" style="justify-content:space-between;gap:12px"><div><b>Keep the screen on</b><div class="mute" style="font-size:13px">While Path-Doer is open. Also the sun button on Play.</div></div><button class="pick" style="flex:none;min-width:64px" data-a="wake" aria-pressed="${WL.on}">${WL.on?'On':'Off'}</button></div>`:''}</div></div>`}
+ ${WL.ok?`<span class="lab" style="margin-top:6px">On this device</span><div class="row" style="justify-content:space-between;gap:12px"><div><b>Keep the screen on</b><div class="mute" style="font-size:13px">While Path-Doer is open. Also the sun button on Play.</div></div><button class="pick" style="flex:none;min-width:64px" data-a="wake" aria-pressed="${WL.on}">${WL.on?'On':'Off'}</button></div>`:''}${SRV&&S.cfg&&S.cfg.count?`${WL.ok?'':'<span class="lab" style="margin-top:6px">On this device</span>'}<div class="row" style="justify-content:space-between;gap:12px"><div><b>Don't count my usage</b><div class="mute" style="font-size:13px">Path-Doer counts which screens and features are used, without cookies or anything about you or your characters.</div></div><button class="pick" style="flex:none;min-width:64px" data-a="gcOpt" aria-pressed="${gcOff()}">${gcOff()?'On':'Off'}</button></div>`:''}</div></div>`}
+function gcOff(){try{return localStorage.getItem('pd-nocount')==='1'}catch(e){return false}}
 
 /* ---------- casting ---------- */
 const PREPARED=['book','familiar','dirge','prep'];
@@ -2145,6 +2176,7 @@ const A={
  wandRes(e){const c=cur(),it=c.items.find(i=>i.id===S.ov.wandCheck);S.ov=null;if(!it)return;if(e.dataset.v==='ok'){it.broken=1;save(c);toast(it.name+' is broken until it\'s repaired')}else{c.items=c.items.filter(i=>i!==it);save(c);toast(it.name+' is destroyed')}},
  reloadApp(){location.reload()},
  settings(){S.ov='settings'},
+ gcOpt(){const off=!gcOff();try{off?localStorage.setItem('pd-nocount','1'):localStorage.removeItem('pd-nocount')}catch(e){}toast(off?'Your usage isn\'t counted on this device':'Usage counting on again')},
  addFist(){const c=cur();if(hasUnarmed(c))return;c.weapons.push(fistStrike());fistLast(c);save(c);toast('Fist Strike added to Play')},
  setTog(e){const c=cur();c.settings=c.settings||{};c.settings[e.dataset.k]=!c.settings[e.dataset.k];save(c)},
  spPin(e){const c=cur(),sp=c.spell.list[num(e.dataset.i)];if(!sp)return;sp.pin=!sp.pin;save(c);toast(sp.pin?'Pinned to Play screen':'Unpinned')},
@@ -2185,6 +2217,7 @@ const A={
  account(){S.view='account';S.pwMsg=''},
  async admin(){S.view='admin';S.adm=Object.assign({tab:'inv'},S.adm,{fresh:null});render(true);await admLoad()},
  admTab(e){S.adm.tab=e.dataset.v},
+ async admGc(){const v=($('#gcUrl')||{}).value||'';try{const r=await api('PUT','/api/admin/settings',{goatcounter:v});S.adm.gc=r.goatcounter;S.cfg=Object.assign({},S.cfg,{count:r.goatcounter});GC.last='';S.adm.err='';toast(r.goatcounter?(r.goatcounter===GC.boot?'Usage counting on: ':'Saved. Counting starts the next time the app is opened: ')+r.goatcounter:'Usage counting off')}catch(e){S.adm.err=e.message||'Could not save'}},
  async invNew(){const note=($('#invNote')||{}).value||'';try{const r=await api('POST','/api/admin/invites',{note});S.adm.fresh=r;toast('Invite made')}catch(e){S.adm.err=e.message}await admLoad()},
  async invShare(e){const url=inviteUrl(e.dataset.code);const text='You\'re invited to Path-Doer, our Pathfinder 2e character app. Open this link to make your account (works once):';
   if(navigator.share){try{await navigator.share({title:'Path-Doer invite',text,url});return}catch(x){if(x&&x.name==='AbortError')return}}
@@ -2280,13 +2313,14 @@ document.addEventListener('click',e=>{
  if(t.dataset.a==='closeOv'&&e.target.closest('[data-stop]')&&!e.target.closest('button[data-a="closeOv"]'))return;
  const f=A[t.dataset.a];if(!f)return;
  e.preventDefault();
+ gcAct(t);
  const r=f(t);
  Promise.resolve(r).then(v=>{if(v!=='keep')render(true)});
 });
 document.addEventListener('input',e=>{
  const t=e.target;
  if(t.dataset.ui==='amount'){S.amount=Math.max(0,num(t.value));const b=document.querySelector('[data-a="block"]');if(b){const c=cur();b.textContent='Block: each takes '+Math.max(0,S.amount-c.shield.hard)}}
- if(t.dataset.ui==='rq'){S.rq=t.value;const l=$('#rlist');if(l)l.innerHTML=libResults(cur())}
+ if(t.dataset.ui==='rq'){if(!GC.rq&&t.value.trim()){GC.rq=1;gcSend('rules-search','Rules search',true)}S.rq=t.value;const l=$('#rlist');if(l)l.innerHTML=libResults(cur())}
  if(t.dataset.ui==='pq'){S.pq=t.value;const c=cur(),l=$('#pqlist'),X=c&&pickCtx(c);if(l&&X)l.innerHTML=pickRows(X.base,featCands(X.base,S.ov.pick,X.to,S.pq),S.ov.pick)}
  if(t.dataset.ui==='crq'){S.crq=t.value;const c=cur(),l=$('#crlist');if(l&&c&&c.cr)l.innerHTML=crListRows(c)}
  if(t.dataset.ui==='gq'){S.gq=t.value;const c=cur(),l=$('#gqlist');if(l&&c&&c.cr)l.innerHTML=gearRows(c)}

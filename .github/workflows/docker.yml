@@ -76,6 +76,9 @@ jobs:
           - test: test_admin
             env: "INVITE_CODE=\nADMIN_USERS=boss\nPATHDOER_PORT=8091"
             url: http://localhost:8091/
+          - test: test_usage
+            env: "INVITE_CODE=\nADMIN_USERS=boss\nPATHDOER_PORT=8092"
+            url: http://localhost:8092/
     env:
       COMPOSE_FILE: docker-compose.yml:docker-compose.dev.yml
       SERVER_URL: ${{ matrix.url }}
