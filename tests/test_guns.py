@@ -119,6 +119,13 @@ with sync_playwright() as p:
     ok("2 of 3 loaded" in gtext(pg, "Mace Multipistol"), "one barrel fired")
     pg.click("[data-a=endFight]"); pg.wait_for_timeout(100)
 
+    # the Gear picker finds weapons by type too
+    tab(pg, "Sheet"); pg.click("[data-a=stab][data-v=gear]"); pg.wait_for_timeout(150)
+    pg.locator("[data-a=itemNew]").first.click(); pg.wait_for_timeout(300); pg.fill("#iq", "combination"); pg.wait_for_timeout(300)
+    t = pg.inner_text("#sheet")
+    ok("Gun Sword" in t and "Dagger Pistol" in t, "Gear picker: searching 'combination' finds combination weapons")
+    pg.click("#sheet [data-a=closeOv] >> nth=-1"); pg.wait_for_timeout(100)
+
     # screenshot: the Gun Sword back in gun mode with a fresh pack
     add_gear(pg, "rounds gun sword", "Rounds (Gun Sword)"); tab(pg, "Play"); pg.wait_for_timeout(300)
     gun(pg).locator("[data-a=gunReload]").click(); pg.wait_for_timeout(2600)
