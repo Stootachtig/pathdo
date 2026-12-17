@@ -20,8 +20,8 @@ The app listens on port `8080` (change with `PATHDOER_PORT`). Point your reverse
 
 ### Accounts and admins
 
-1. Open the app and create your own account. On a new, empty server the first account needs no code.
-2. Put your username in `ADMIN_USERS` in `.env` and run `docker compose up -d`. You now see an **Admin** button on the character list.
+1. Open the app and create your own account. On a new, empty server the first account needs no code, and it becomes admin right away: you see an **Admin** button on the character list.
+2. Optional: put your username in `ADMIN_USERS` in `.env` and run `docker compose up -d`. Those accounts are always admin and can't be demoted in the app. (A server that has accounts but no admin at all makes its oldest account admin when it starts.)
 3. On the Admin screen:
    - **Invites:** make one-time invite links. Each works once and expires after `INVITE_DAYS` days (default 14). You can switch off unused ones.
    - **Accounts:** see every account (characters, joined, last seen, which invite they used).

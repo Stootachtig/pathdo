@@ -85,7 +85,7 @@ cd public && python3 -m http.server 8765    # http://localhost:8765
 | `DATABASE_URL` | – | Postgres connection string. Otherwise the standard `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE` are used (that's what compose sets). |
 | `INVITE_CODE` | empty | Optional shared sign-up code. One-time invites work alongside it. |
 | `OPEN_SIGNUP` | `false` | `true` lets anyone sign up without a code when `INVITE_CODE` is empty. Otherwise sign-up needs a one-time invite (except the very first account on an empty server). |
-| `ADMIN_USERS` | empty | Comma-separated usernames that are always admin (set at start-up and on each request; can't be demoted or removed in the app). |
+| `ADMIN_USERS` | empty | Comma-separated usernames that are always admin (set at start-up and on each request; can't be demoted or removed in the app). Separately, when no account is admin, the oldest account becomes admin (at start-up and after each sign-up: `ensureAdmin()`), so the first account on a new server is admin and a server set up before admins existed gets one. |
 | `INVITE_DAYS` | `14` | Lifetime of one-time invites. |
 | `ALLOW_SIGNUP` | `true` | `false` disables new accounts. |
 | `COOKIE_SECURE` | `false` (compose: `true`) | Adds `Secure` to the session cookie. Must be `true` behind https. |
@@ -278,7 +278,7 @@ Or run **Actions › Update rules library › Run workflow**. It also runs on th
 - **Checks first (they gate the build):**
   - *Code checker:* `scripts/lint/check.sh`. Errors (unknown names, duplicate keys or functions, unreachable code…) fail; unused names are only warnings.
   - *App tests:* every browser test in `tests/` except the server ones, each in its own parallel job against `public/` served on port 8765.
-  - *Server tests:* `test_server`, `test_admin` and `test_usage`, each on a fresh stack built from the checkout (`COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml`, `docker compose up --build --wait`). The server log is printed when one fails.
+  - *Server tests:* `test_server`, `test_admin`, `test_usage` and `test_firstadmin`, each on a fresh stack built from the checkout (`COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml`, `docker compose up --build --wait`). The server log is printed when one fails.
   - A failing test is run once more before the job fails (server tests on a fresh database, because of the sign-in rate limit), so a slow runner doesn't block a deploy. A real mistake fails twice.
   - `test_update` isn't in the pipeline (it needs two images with different build ids); run it by hand when touching the update notice.
 - **Only when all checks pass:** the build job syntax-checks the server and validates the library JSON, then builds `linux/amd64` and `linux/arm64` with Buildx/QEMU and pushes to `ghcr.io/stootachtig/pathdo` using the workflow's `GITHUB_TOKEN`. There are no extra secrets.
@@ -321,6 +321,7 @@ pip install -r tests/requirements.txt && python -m playwright install chromium
 | `test_magic.py` | Wizard and magic items: choosing the arcane thesis; staves (prepare with charges from the highest rank, give up a prepared spell, cast with charges, cantrips free, undo, refills the same way at Rest, makeshift staff only from given-up spells); scrolls (choose the spell, renamed, used up: struck through on Play and in Gear); wands (daily casting, overcharge, flat check, broken and repaired); Drain Bonded Item; rest; Staff Nexus makeshift staff; Spell Blending (2 slots for a higher one, a slot for 2 cantrips); Spell Substitution; Experimental Spellshaping; Drain Familiar |
 | `test_exemplar.py` | Exemplar: adding ikons, Shift Immanence (free once at initiative, then 1 action), immanence in the numbers (+2 spirit on the linked Strike, +1 status to attacks, +10 Speed), transcendence returns the spark, imbued ikon feats |
 | `test_usage.py` | Self-hosted: usage counting with GoatCounter. Admin › Usage saves the address (wrong ones refused), counting starts when the app is next opened, screens and feature use are counted (never names, usernames or typed text), a screen counts once while you stay on it, "Don't count my usage" per device, the sign-in line, and an empty address turns it off. GoatCounter is never contacted: the test answers its requests. Needs a fresh server like `test_admin` (port 8092) |
+| `test_firstadmin.py` | A fresh stack with `INVITE_CODE=dragon` and no `ADMIN_USERS` (port 8093): the first account is admin right away, the second isn't; with accounts but no admin the oldest becomes admin at start (logged); once any admin exists nothing changes |
 | `test_update.py` | Self-hosted: the "new version available" notice after the server is updated (needs two local images with different `BUILD_ID`) |
 | `test_wake.py` | Keep-screen-on button on Play (Screen Wake Lock, with a stand-in lock): on/off, taken again when the app is visible again, remembered per device, message when the browser refuses |
 | `test_spells.py` | Per-class spell counts (repertoire, spellbook, familiar, dirge, prepared casters), spells-per-day tables, new spells during level-up and the checklist line for unpicked spells |

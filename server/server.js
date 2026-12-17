@@ -28,6 +28,16 @@ pool.on('error', e => console.error('db pool error', e.message));
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
 // ---------- database ----------
+// A server needs at least one admin. When there is none (a server set up before admins existed, or without
+// ADMIN_USERS), the oldest account becomes admin: normally the person who set the server up. Runs at start and
+// after each sign-up, so the very first account on a new server is admin right away. Once any admin exists it does nothing.
+async function ensureAdmin() {
+  const r = await pool.query(`update users set is_admin = true
+    where id = (select id from users order by created_at, id limit 1) and not exists (select 1 from users where is_admin)
+    returning username`);
+  if (r.rows[0]) log(`no admin yet: ${r.rows[0].username} (the oldest account) is now admin`);
+}
+
 async function migrate() {
   for (let i = 1; ; i++) {
     try { await pool.query('select 1'); break; }
@@ -82,6 +92,7 @@ async function migrate() {
   `);
   await loadSettings();
   if (ADMINS.length) await pool.query('update users set is_admin = true where lower(username) = any($1) and not is_admin', [ADMINS]);
+  await ensureAdmin();
   await pool.query('delete from sessions where expires_at < now()');
 }
 
@@ -263,6 +274,7 @@ async function api(req, res, url) {
       }
       if (used || shared) await client.query('update users set invited_with = $1 where id = $2', [used || 'shared code', r.rows[0].id]);
       await client.query('commit');
+      await ensureAdmin();
       await startSession(res, r.rows[0].id);
       log('new user', username, used ? 'invite ' + used : shared ? 'shared code' : 'open sign-up');
       return send(res, 200, { username, ...(await meInfo(r.rows[0].id)) });
