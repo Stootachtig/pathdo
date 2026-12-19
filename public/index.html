@@ -78,6 +78,11 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}
 .remind{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;border:1px solid var(--gold);background:var(--gold-bg)}
 .mitem{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:14px;border:1px solid var(--line);background:var(--card2)}
 .mitem.gone{opacity:.6}
+.skbtn{width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #262A33;color:inherit;font:inherit;padding:0;cursor:pointer}
+.skp{padding:2px 0 10px 6px;border-bottom:1px solid #262A33;display:flex;flex-direction:column}
+.skg{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);padding:10px 0 2px}
+.ska{display:flex;align-items:center;gap:8px;padding:4px 0}.ska.dim .skn{opacity:.55}
+.skn{flex:1;min-width:0;text-align:left;display:flex;flex-direction:column;gap:2px;min-height:44px;justify-content:center;background:none;border:0;color:inherit;font:inherit;padding:0}
 .errbar{position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top,0px) + 10px);z-index:9999;padding:12px 14px;border-radius:14px;border:1px solid var(--red);background:#2a1616;color:#ffd9d4;box-shadow:0 8px 30px rgba(0,0,0,.5)}
 .armed{border:1px solid var(--red)!important;background:rgba(220,80,70,.14)!important;color:var(--red)!important}
 .warnline{font-size:13px;color:var(--red);line-height:1.35}
@@ -963,7 +968,7 @@ const ACOST={'1':1,'2':2,'3':3};
 function warnBtn(a,id,label,why,cls,extra){const arm=!!why&&S.arm===a+'|'+id;
  return `<button class="btn ${why?'line':cls||'gold'} sm ${arm?'armed':''}" style="flex:none" data-a="${a}" data-id="${esc(id)}" ${why?'data-warn="1"':''} ${extra||''}>${arm?label+' anyway':label}</button>`}
 function warnLine(a,id,why){return why&&S.arm===a+'|'+id?`<div class="warnline" style="flex-basis:100%">${esc(why)} Tap again to do it anyway.</div>`:''}
-function actRow(c,s,x,i){const e=LIB.byId[x.id];if(!e)return '';const sk=actSkill(c,s,e),cost=ACOST[e.a],re=e.a==='r';
+function actRow(c,s,x,i){const e=LIB.byId[x.id];if(!e)return '';const sk=(x.sk&&skillOf(c,s,x.sk))||actSkill(c,s,e),cost=ACOST[e.a],re=e.a==='r';
  return `<div class="item" style="align-items:center;flex-wrap:wrap"><button style="flex:1;text-align:left;min-height:44px;min-width:0" data-a="libOpen" data-id="${e.i}"><div class="row" style="gap:6px;align-items:baseline;flex-wrap:wrap"><b>${esc(e.n)}</b>${ACTXT[e.a]?`<span style="color:var(--gold);font-size:12px">${ACTXT[e.a]}</span>`:''}${sk?`<span style="font-size:13px">${esc(sk.name)} <b>${sg(sk.v)}</b></span>`:''}</div><div class="mute" style="font-size:12px">${esc(plain(e.d,90))}</div></button>
  <button class="pin" data-a="actMove" data-i="${i}" aria-label="Move to ${x.grp==='out'?'In combat':'Out of combat'}" title="Move to ${x.grp==='out'?'In combat':'Out of combat'}" style="font-size:15px">⇅</button>${x.grp==='in'&&(cost||re)?(()=>{const left=actionsLeft(c,s),why=re?(c.combat.reaction?'You already used your reaction this round.':''):cost>left?'It costs '+plural(cost,'action')+' and you have '+left+' left this turn.':'';return warnBtn('actUse',e.i,'Use',why)+warnLine('actUse',e.i,why)})():''}</div>`}
 function vPlayActions(c,s){const L=(c.pinAct||[]).map((x,i)=>[x,i]).filter(([x])=>LIB.ready?LIB.byId[x.id]:true),open=actOpen(c);
@@ -1342,6 +1347,44 @@ function favLabel(f){if(f.t==='c')return cap(f.k);if(f.t==='p'){const p=PRESETS[
 function resBox(label,key,cur,max){let d='';for(let i=0;i<max;i++)d+=`<button class="dot ${i<cur?'on':''}" data-a="res" data-k="${key}" data-i="${i}" aria-label="${label} ${i+1}"></button>`;return `<div class="card" style="padding:12px;gap:8px"><span class="lab">${label}</span><div class="dots">${d}</div><span class="mute" style="font-size:12px">${cur} of ${max} left</span></div>`}
 function short(k,v){const m={frightened:`−${v} to all checks and DCs · drops by 1 at end of your turn`,sickened:`−${v} to all checks and DCs`,clumsy:`−${v} to Dex-based checks and DCs, incl. AC and Reflex`,enfeebled:`−${v} to Str-based attacks, damage and Athletics`,drained:`−${v} Fortitude, max HP −${v}×level`,stupefied:`−${v} to Will, Perception and mental skills`,'off-guard':'−2 to AC',prone:'Off-guard, −2 to attacks',fatigued:'−1 to AC and saves',unconscious:'−4 AC, Perception, Reflex; blinded, off-guard',blinded:'−4 to Perception',slowed:`Lose ${v} action${v>1?'s':''} each turn`,stunned:`Lose ${v} action${v>1?'s':''}`,quickened:'+1 action each turn',dying:`Recovery check DC ${10+v} at start of turn`,wounded:`Add ${v} if you start dying`,grabbed:'Off-guard and immobilized',restrained:'Off-guard and immobilized',paralyzed:'Off-guard, can only think',fascinated:'−2 to Perception and skills',doomed:`You die at dying ${4-v}`};return m[k]||'Tap for details'}
 
+/* ---------- actions per skill (Sheet › Skills: tap a skill) ----------
+   The skill actions of the Player Core, per skill. Group: c = in combat, m = moving around, t = talking, o = out of combat.
+   A third value 1 = needs Trained. Descriptions and costs come from the library. */
+const SKILL_ACTS={
+ perception:[['Seek','c'],['Sense Motive','c']],
+ acrobatics:[['Tumble Through','c'],['Escape','c'],['Balance','m'],['Maneuver in Flight','m',1],['Squeeze','m',1]],
+ arcana:[['Recall Knowledge','c'],['Borrow an Arcane Spell','o',1],['Decipher Writing','o',1],['Identify Magic','o',1],['Learn a Spell','o',1]],
+ athletics:[['Trip','c'],['Grapple','c'],['Shove','c'],['Disarm','c',1],['Reposition','c'],['Escape','c'],['Climb','m'],['Swim','m'],['High Jump','m'],['Long Jump','m'],['Force Open','m']],
+ crafting:[['Recall Knowledge','c'],['Repair','o'],['Craft','o',1],['Identify Alchemy','o',1],['Earn Income','o',1]],
+ deception:[['Feint','c',1],['Create a Diversion','c'],['Lie','t'],['Impersonate','t']],
+ diplomacy:[['Make an Impression','t'],['Request','t'],['Gather Information','t']],
+ intimidation:[['Demoralize','c'],['Coerce','t']],
+ medicine:[['Administer First Aid','c'],['Treat Wounds','o',1],['Treat Disease','o',1],['Treat Poison','o',1]],
+ nature:[['Recall Knowledge','c'],['Command an Animal','c'],['Identify Magic','o',1],['Learn a Spell','o',1]],
+ occultism:[['Recall Knowledge','c'],['Decipher Writing','o',1],['Identify Magic','o',1],['Learn a Spell','o',1]],
+ performance:[['Perform','c'],['Earn Income','o',1]],
+ religion:[['Recall Knowledge','c'],['Decipher Writing','o',1],['Identify Magic','o',1],['Learn a Spell','o',1]],
+ society:[['Recall Knowledge','c'],['Subsist','o'],['Create Forgery','o',1],['Decipher Writing','o',1]],
+ stealth:[['Hide','c'],['Sneak','c'],['Avoid Notice','o'],['Conceal an Object','o']],
+ survival:[['Sense Direction','o'],['Subsist','o'],['Cover Tracks','o',1],['Track','o',1]],
+ thievery:[['Steal','c'],['Palm an Object','c'],['Disable a Device','o',1],['Pick a Lock','o',1]]};
+const LORE_ACTS=[['Recall Knowledge','c'],['Earn Income','o',1]];
+const SKG=[['c','In combat'],['m','Moving around'],['t','Talking'],['o','Out of combat']];
+/* the skill and bonus a pinned action shows: the skill it was pinned from (Recall Knowledge · Religion +5) */
+function skillOf(c,s,k){if(k==='perception')return {name:'Perception',v:s.per.v};const x=s.skills.find(y=>y.k===k)||s.lores.find(y=>y.k===k);return x?{name:cap(x.k),v:x.v}:null}
+const isSkPinned=(c,id,k)=>(c.pinAct||[]).some(x=>x.id===id&&(x.sk===k||!x.sk));
+/* your own skill feats for this skill: the Prerequisites name it */
+function skillFeats(c,k,label){const re=new RegExp('\\b'+label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','i'),out=[],seen=new Set();
+ for(const f of c.feats||[]){const e=f.lib&&LIB.byId[f.lib]||libFind(f.name,['feat']);if(!e||seen.has(e.i)||e.c!=='skill')continue;const pr=((e.m||[]).find(m=>m[0]==='Prerequisites')||[])[1]||'';if(re.test(pr)){seen.add(e.i);out.push(e)}}return out}
+function skillPanel(c,s,x){const k=x.k,label=k==='perception'?'Perception':cap(k),L=SKILL_ACTS[k]||(s.lores.some(y=>y.k===k)?LORE_ACTS:[]);
+ if(!LIB.ready)return `<div class="skp mute">Loading the library…</div>`;
+ const pinBtn=(e,g)=>{const on=isSkPinned(c,e.i,k);return `<button class="pin" data-a="skPin" data-id="${e.i}" data-sk="${esc(k)}" data-g="${g}" aria-pressed="${on}" aria-label="${on?'Unpin from':'Pin to'} Play screen: ${esc(e.n)}">${ICON.pin}</button>`};
+ const line=(e,sub,tags,dim,g)=>`<div class="ska${dim?' dim':''}"><button class="skn" data-a="libOpen" data-id="${e.i}"><span><b>${esc(e.n)}</b>${ACTXT[e.a]?` <span style="color:var(--gold);font-size:12px">${ACTXT[e.a]}</span>`:''}${tags}</span><span class="mute" style="font-size:12px;line-height:1.35">${esc(sub)}</span></button>${g?pinBtn(e,g):''}</div>`;
+ let h='';const F=k==='perception'?[]:skillFeats(c,k,label);
+ if(F.length){h+=`<div class="skg">From your feats</div>`;for(const e of F)h+=line(e,plain(e.d.replace(/^\*\*Requirements\*\*[^\n]*\n+(---\n+)?/,''),90),'',false,e.a?actGroup(e):'')}
+ for(const [g,gl] of SKG){const R=L.filter(a=>a[1]===g).map(a=>[libFind(a[0],['action']),a[2]]).filter(a=>a[0]);if(!R.length)continue;
+  h+=`<div class="skg">${gl}</div>`;for(const [e,t] of R){const need=t&&x.r<1;h+=line(e,plain(e.d.replace(/^\*\*Requirements\*\*[^\n]*\n+(---\n+)?/,''),90),t?` <span class="tag">${need?'Needs Trained':'Trained'}</span>`:'',need,g==='c'||g==='m'?'in':'out')}}
+ return `<div class="skp">${h||'<div class="mute" style="font-size:13px">No actions listed for this skill.</div>'}</div>`}
 function vSheet(c,s){
  const st=S.stab;
  let ban='';
@@ -1352,8 +1395,10 @@ function vSheet(c,s){
  let h=ban+`<section class="attrs">${ATTRS.map(k=>`<div><div class="mute" style="font-size:11px;font-weight:600">${ANAME[k]}</div><b style="font-size:19px">${sg(c.attrs[k])}</b>${c.partial&&c.partial[k]?'<div style="font-size:10px;color:var(--gold)">+½</div>':''}</div>`).join('')}</section>
  <div class="seg" role="group" aria-label="Sheet sections">${tabs.map(([k,l])=>`<button data-a="stab" data-v="${k}" aria-pressed="${st===k}">${l}</button>`).join('')}</div>`;
  if(st==='skills'){
-  const row=x=>{const [bg,fg]=RCOL[x.r]||RCOL[0];const col=mcol(x.m);return `<div class="sk"><span class="rk" style="background:${bg};color:${fg}" title="${RNAME[x.r]}">${RANKS[x.r]}</span><span style="flex:1">${esc(cap(x.k))}</span><span class="mute" style="font-size:12px;width:30px">${ANAME[x.at]}</span><b style="font-size:17px;width:44px;text-align:right;color:${col}">${sg(x.v)}</b></div>`};
-  h+=`<section class="card" style="gap:0;padding:6px 14px">${s.skills.map(row).join('')}${s.lores.map(row).join('')}</section>
+  const row=x=>{const [bg,fg]=RCOL[x.r]||RCOL[0];const col=mcol(x.m),open=S.skOpen===x.k;return `<button class="sk skbtn" data-a="skOpen" data-v="${esc(x.k)}" aria-expanded="${open}"><span class="rk" style="background:${bg};color:${fg}" title="${RNAME[x.r]}">${RANKS[x.r]}</span><span style="flex:1">${esc(cap(x.k))}</span><span class="mute" style="font-size:12px;width:30px">${ANAME[x.at]}</span><b style="font-size:17px;width:44px;text-align:right;color:${col}">${sg(x.v)}</b><span class="mute" style="width:14px;display:flex">${chev(open)}</span></button>${open?skillPanel(c,s,x):''}`};
+  const per={k:'perception',at:'wis',r:c.prof.perception||0,v:s.per.v,m:s.per.m};
+  h+=`<div class="mute" style="font-size:12px;padding:0 4px">Tap a skill for its actions. Pin one to put it on Play.</div>
+  <section class="card" style="gap:0;padding:6px 14px">${row(per)}${s.skills.map(row).join('')}${s.lores.map(row).join('')}</section>
   <div class="mute" style="font-size:12px;padding:0 4px">U untrained · T trained · E expert · M master · L legendary${c.conds.length||c.effects.length?' · gold = lowered, blue = raised':''}${c.armor.check&&armorBlocks(c)?' · armor check penalty '+c.armor.check+' included':''}</div>`;
  }
  if(st==='feats'){
@@ -2174,6 +2219,11 @@ const A={
  actFold(){const c=cur();c.ui.actOpen=!actOpen(c);if(c.ui.actOpen)loadLib();save(c)},
  actPin(e){const c=cur(),id=e.dataset.id,x=LIB.byId[id];c.pinAct=c.pinAct||[];if(x&&!isActPinned(c,id))c.ui[actGroup(x)==='in'?'actIn':'actOut']=true;
   if(isActPinned(c,id)){c.pinAct=c.pinAct.filter(y=>y.id!==id);toast('Unpinned')}else{c.pinAct.push({id,grp:x?actGroup(x):'in'});c.ui.actOpen=true;toast('Pinned to Play: '+(x?x.n:'action'))}save(c)},
+ skOpen(e){S.skOpen=S.skOpen===e.dataset.v?'':e.dataset.v;loadLib()},
+ skPin(e){const c=cur(),id=e.dataset.id,k=e.dataset.sk,x=LIB.byId[id];if(!x)return;c.pinAct=c.pinAct||[];
+  if(isSkPinned(c,id,k)){c.pinAct=c.pinAct.filter(y=>!(y.id===id&&(y.sk===k||!y.sk)));save(c);return toast('Unpinned '+x.n)}
+  const g=e.dataset.g==='out'?'out':'in';c.pinAct.push({id,grp:g,sk:k});c.ui.actOpen=true;c.ui[g==='in'?'actIn':'actOut']=true;save(c);
+  const sk=skillOf(c,stats(c),k);toast('Pinned to Play: '+x.n+(sk?' · '+sk.name+' '+sg(sk.v):'')+(g==='out'?' (Out of combat)':''))},
  actGrpFold(e){const c=cur(),g=e.dataset.g;c.ui[g==='in'?'actIn':'actOut']=!actGrpOpen(c,g);save(c)},
  actMove(e){const c=cur(),x=c.pinAct[num(e.dataset.i)];if(!x)return;x.grp=x.grp==='out'?'in':'out';c.ui[x.grp==='in'?'actIn':'actOut']=true;save(c)},
  actPick(){S.aq='';S.ov={apick:1};loadLib()},
