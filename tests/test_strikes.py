@@ -130,5 +130,18 @@ with sync_playwright() as p:
     ctx2 = b.new_context(viewport={"width": 390, "height": 844}); ctx2.add_init_script(FAKE); pg2 = ctx2.new_page()
     pg2.goto(APP_URL); pg2.wait_for_timeout(600); pg2.click("text=Try a sample character"); pg2.wait_for_timeout(400)
     ok("Fist" in main(pg2) and "Longsword" in main(pg2), "sample character gets a Fist next to its longsword")
+    # Two-Hand dX: a 1 hand | 2 hands switch on the Strike
+    pg2.click("nav >> text=Rules"); pg2.fill("#rq", "earthbreaker"); pg2.wait_for_timeout(1500)
+    pg2.click(".lrow:has(b:text-is('Earthbreaker')) >> nth=0"); pg2.wait_for_timeout(200); pg2.click("#sheet [data-a=libAddStrike]"); pg2.wait_for_timeout(150)
+    if pg2.locator("#sheet .ovb").count(): pg2.click("#sheet [data-a=closeOv] >> nth=-1")
+    pg2.click("nav >> text=Play"); pg2.wait_for_timeout(300)
+    eb = pg2.locator("section:has-text('Strikes') > div:has(b:text-is('Earthbreaker'))").first
+    ok(eb.locator("[data-a=gripSet]").count() == 2 and "2 hands · d10" in eb.inner_text() and "1d6" in eb.inner_text(), "Earthbreaker: 1 hand | 2 hands · d10, one-handed 1d6")
+    ok(pg2.locator("section:has-text('Strikes') > div:has(b:text-is('Longsword')) [data-a=gripSet]").count() == 0, "no switch on a weapon without Two-Hand")
+    used0 = pg2.locator("[data-a=act][aria-pressed=true]").count()
+    eb.locator("[data-a=gripSet][data-v='2']").click(); pg2.wait_for_timeout(150)
+    ok("1d10" in eb.inner_text() and pg2.locator("[data-a=act][aria-pressed=true]").count() == used0 + 1 and "1 action" in pg2.locator(".toast").last.inner_text(), "two hands: 1d10, costs 1 action")
+    eb.locator("[data-a=gripSet][data-v='1']").click(); pg2.wait_for_timeout(150)
+    ok("1d6" in eb.inner_text() and pg2.locator("[data-a=act][aria-pressed=true]").count() == used0 + 1 and "free" in pg2.locator(".toast").last.inner_text(), "back to one hand: 1d6, free")
     b.close()
 print("ERRORS:", errors); sys.exit(1 if errors else 0)

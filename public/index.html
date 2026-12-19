@@ -428,7 +428,7 @@ function stats(c){
   const dAttr=w.dmgAttr==='str'?a.str:w.dmgAttr==='half'?Math.max(0,Math.floor(a.str/2)):0;
   const dm=mods(c,['dmg',w.dmgAttr!=='none'?'strdmg':'x'],cm);
   const dmod=dAttr+num(w.dmgBonus)+dm.n;
-  const dice=(1+num(w.striking))+(w.die||'d6');
+  const dice=(1+num(w.striking))+((w0.grip===2&&twoHandDie(w0))||w.die||'d6');
   return {w,a:[base+m.n,base+m.n-map,base+m.n-2*map],mod:m,dmg:dice+(dmod?(dmod>0?'+':'−')+Math.abs(dmod):'')+(w.extra?' + '+w.extra:'')+' '+(w.dtype||'')+ikonDmg(c,w),dmod:dm}});
  const drained=cm.drained||0;
  out.maxHP=maxHP(c,drained);
@@ -664,7 +664,7 @@ const GC_EV={crDone:'new-character-guided',newQuick:'new-character-quick',doImpo
  lkGo:'link-to-library',castGo:()=>{const o=S.ov&&S.ov.cast;if(!o)return '';if(o.item){const c=cur(),it=c&&c.items.find(i=>i.id===o.item);return 'cast-from-'+((it&&magicKind(it))||'item')}return 'cast-spell'},
  restGo:'rest',next:'next-turn',endFight:'end-fight',block:'shield-block',addCond:'add-condition',applyCond:'add-condition',addEff:'add-effect',libFx:'add-effect',
  actUse:'use-pinned-action',actPin:'pin-action',actPickAdd:'pin-action',itUse:'use-pinned-gear',itPin:'pin-gear',spPin:'pin-spell',innUse:'use-innate-spell',
- gunShoot:'gun-shoot',gunReload:'gun-reload',gunWay:'gun-way-reload',gunMode:'gun-switch-melee-ranged',sparkShift:'exemplar-shift-spark',transcend:'exemplar-transcend',
+ gunShoot:'gun-shoot',gunReload:'gun-reload',gunWay:'gun-way-reload',gunMode:'gun-switch-melee-ranged',gripSet:'switch-grip',sparkShift:'exemplar-shift-spark',transcend:'exemplar-transcend',
  staffGo:'prepare-staff',drainGo:'drain-bonded-item',substGo:'spell-substitution',blendTo:'spell-blending',
  libAddItem:'library-add-gear',libAddStrike:'library-add-strike',libAddSpell:'library-add-spell',libAddFeat:'library-add-feat',
  wake:'keep-screen-on',addFist:'add-fist-strike',setTog:t=>'setting-'+String(t.dataset.k||'').replace(/[A-Z]/g,m=>'-'+m.toLowerCase())};
@@ -1093,7 +1093,7 @@ function modNote(m){return m.why.join(', ')}
    on a weapon: lib (library id), rl (reload: '0', '1' …), mu (melee half of a combination weapon),
    mode ('melee' while a combination weapon is used in melee), load (one entry per barrel: null = empty,
    '' = normal ammo, item id = special ammo), ammo (what goes in at the next reload: '' normal or an item id) */
-function wLib(w){if(!LIB.ready)return null;const e=w.lib&&LIB.byId[w.lib];if(e&&e.w)return e;const m=libFind(w.name,['item']);return m&&m.w&&m._n===norm(w.name)?m:null}
+function wLib(w){if(!LIB.ready)return null;const e=w.lib&&LIB.byId[w.lib];if(e&&e.w)return e;for(const n of [w.name,lkBase(w.name)]){const m=libFind(n,['item']);if(m&&m.w&&m._n===norm(n))return m}return null}  // "+1 Earthbreaker" finds Earthbreaker
 function gunOf(w){if(!w||w.cat==='unarmed')return null;const e=wLib(w),lw=(e&&e.w)||{};
  let r=w.rl!=null&&/^\d+$/.test(String(w.rl).trim())?String(w.rl).trim():lw.rl;const mu=w.mu||lw.mu||null;
  if((r==null||r==='')&&!mu)return null;
@@ -1121,6 +1121,12 @@ function takeAmmo(c,w,k){if(k){const it=c.items.find(i=>i.id===k);if(!it||num(it
  if(noAmmo(c))return '';const it=normalAmmo(c,w).find(i=>num(i.qty,1)>0);if(!it)return 'out';it.qty=num(it.qty,1)-1;return ''}
 function softSpend(c,n){if(!n)return '';return spendActions(c,n)?` (${n} action${n>1?'s':''})`:' (no actions left to mark)'}
 const OUT_OF_AMMO="Out of ammo. Add some in Gear, or turn on Don't count ammo in Settings";
+/* Two-Hand dX: held in two hands the weapon uses the bigger die. Taking a second hand onto it is an Interact action;
+   letting go of one hand (Release) is free. w.grip = 2 while in two hands. */
+function twoHandDie(w){if(!w||w.cat==='unarmed')return '';const e=wLib(w);const t=((e&&e.tr)||[]).find(x=>/^two-hand-d\d+$/.test(x));if(t)return t.slice(9);
+ const m=/two[- ]hand[- ]?(d\d+)/i.exec(w.traits||'');return m?m[1].toLowerCase():''}
+function gripRow(c,w,i){const d=twoHandDie(w);if(!d)return '';const two=w.grip===2;
+ return `<div class="row" style="gap:6px;align-items:center"><div class="kinds" role="group" aria-label="Hold ${esc(w.name)} in" style="flex:none"><button class="pick sm" data-a="gripSet" data-i="${i}" data-v="1" aria-pressed="${!two}">1 hand</button><button class="pick sm" data-a="gripSet" data-i="${i}" data-v="2" aria-pressed="${two}">2 hands · ${d}</button></div><span class="mute" style="font-size:12px">${two?'Letting go of one hand is free':'Taking it in two hands is 1 action'}</span></div>`}
 function gunRow(c,w,i){const g=gunOf(w);if(!g)return '';const melee=!!g.mu&&w.mode==='melee',nl=needsLoad(g);let h='';
  if(g.mu)h+=`<div class="row" style="gap:6px;align-items:center"><div class="kinds" role="group" aria-label="Use ${esc(w.name)} as" style="flex:none"><button class="pick sm" data-a="gunMode" data-i="${i}" data-v="ranged" aria-pressed="${!melee}">Gun</button><button class="pick sm" data-a="gunMode" data-i="${i}" data-v="melee" aria-pressed="${melee}">Melee</button></div><span class="mute" style="font-size:12px">Switching is 1 action</span></div>`;
  let st='',loaded=0;
@@ -1320,7 +1326,7 @@ function vPlay(c,s){
  if(isGunslinger(c))h+=vGunslinger(c);
  h+=`<section class="card"><span class="lab">Strikes</span>`;
  if(!s.strikes.length)h+=`<div class="mute">No weapons yet. Add them under Edit.</div>`;
- s.strikes.forEach((st,wi)=>{const col=mcol(st.mod);h+=`<div style="display:flex;flex-direction:column;gap:8px"><div class="row" style="justify-content:space-between;align-items:baseline"><b style="font-size:16px">${esc(st.w.name)}</b><span style="font-size:13px;text-align:right;color:${st.dmod.n?mcol(st.dmod):'var(--mute)'}">${esc(st.dmg)}</span></div><div class="atk">${st.a.map((v,i)=>`<div><b style="color:${col}">${sg(v)}</b><span>${['1st attack','2nd','3rd'][i]}</span></div>`).join('')}</div>${(()=>{const why=[...new Set([...st.mod.why,...st.dmod.why])];const t=[st.w.agile?'Agile':'',st.w.traits,why.length?'Includes '+why.join(', '):''].filter(Boolean).join(' · ');return t?`<div class="mute" style="font-size:12px">${esc(t)}</div>`:''})()}${gunRow(c,c.weapons[wi],wi)}</div>`});
+ s.strikes.forEach((st,wi)=>{const col=mcol(st.mod);h+=`<div style="display:flex;flex-direction:column;gap:8px"><div class="row" style="justify-content:space-between;align-items:baseline"><b style="font-size:16px">${esc(st.w.name)}</b><span style="font-size:13px;text-align:right;color:${st.dmod.n?mcol(st.dmod):'var(--mute)'}">${esc(st.dmg)}</span></div><div class="atk">${st.a.map((v,i)=>`<div><b style="color:${col}">${sg(v)}</b><span>${['1st attack','2nd','3rd'][i]}</span></div>`).join('')}</div>${(()=>{const why=[...new Set([...st.mod.why,...st.dmod.why])];const t=[st.w.agile?'Agile':'',st.w.traits,why.length?'Includes '+why.join(', '):''].filter(Boolean).join(' · ');return t?`<div class="mute" style="font-size:12px">${esc(t)}</div>`:''})()}${gripRow(c,c.weapons[wi],wi)}${gunRow(c,c.weapons[wi],wi)}</div>`});
  h+=`</section>`;
  // pinned actions
  h+=vPlayActions(c,s);
@@ -2309,6 +2315,8 @@ const A={
  actUse(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x)return;const cb=c.combat;
   if(x.a==='r'){const again=cb.reaction;cb.reaction=true;save(c);return toast(x.n+': reaction used'+(again?' (again this round)':''))}
   const n=ACOST[x.a]||0,left=actionsLeft(c);spendUpTo(c,n);save(c);toast(x.n+': '+plural(n,'action')+' used'+(left<n?' ('+left+' were left)':''))},
+ gripSet(e){const c=cur(),w=c.weapons[num(e.dataset.i)];if(!w)return;const two=e.dataset.v==='2';if((w.grip===2)===two)return;
+  w.grip=two?2:1;const t=two?softSpend(c,1):' (free)';save(c);toast(w.name+(two?' in two hands: '+twoHandDie(w)+' damage':' in one hand: '+(w.die||'d6')+' damage')+t)},
  gunMode(e){const c=cur(),w=c.weapons[num(e.dataset.i)];if(!w)return;const to=e.dataset.v==='melee'?'melee':'ranged';if((w.mode==='melee'?'melee':'ranged')===to)return;w.mode=to;const t=softSpend(c,1);save(c);toast('Switched '+w.name+' to '+(to==='melee'?'melee':'gun')+t)},
  gunShoot(e){const c=cur(),w=c.weapons[num(e.dataset.i)],g=gunOf(w);if(!g)return;
   if(needsLoad(g)){const L=loadArr(w,g),k=L.findIndex(x=>x!==null);if(k<0)return toast('Empty: reload first');const what=L[k];L[k]=null;const left=L.filter(x=>x!==null).length;const t=softSpend(c,1);save(c);
