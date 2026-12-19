@@ -661,7 +661,7 @@ function gcScreen(){if(!gcOn())return;let p=GC_VIEWS[S.view];if(!p)p=cur()?'/'+(
  if(p===GC.last)return;const t=p.slice(1).split('/').map(x=>x.charAt(0).toUpperCase()+x.slice(1).replace(/-/g,' ')).join(' › ');gcSend(p,t,false);GC.last=p}
 /* features: the button's action → the name it's counted under (only counts, nothing about what was picked) */
 const GC_EV={crDone:'new-character-guided',newQuick:'new-character-quick',doImport:'import-characters',sample:'sample-character',lvDone:'level-up-finished',pbApply:'pathbuilder-update',export:'export-characters',
- castGo:()=>{const o=S.ov&&S.ov.cast;if(!o)return '';if(o.item){const c=cur(),it=c&&c.items.find(i=>i.id===o.item);return 'cast-from-'+((it&&magicKind(it))||'item')}return 'cast-spell'},
+ lkGo:'link-to-library',castGo:()=>{const o=S.ov&&S.ov.cast;if(!o)return '';if(o.item){const c=cur(),it=c&&c.items.find(i=>i.id===o.item);return 'cast-from-'+((it&&magicKind(it))||'item')}return 'cast-spell'},
  restGo:'rest',next:'next-turn',endFight:'end-fight',block:'shield-block',addCond:'add-condition',applyCond:'add-condition',addEff:'add-effect',libFx:'add-effect',
  actUse:'use-pinned-action',actPin:'pin-action',actPickAdd:'pin-action',itUse:'use-pinned-gear',itPin:'pin-gear',spPin:'pin-spell',innUse:'use-innate-spell',
  gunShoot:'gun-shoot',gunReload:'gun-reload',gunWay:'gun-way-reload',gunMode:'gun-switch-melee-ranged',sparkShift:'exemplar-shift-spark',transcend:'exemplar-transcend',
@@ -829,6 +829,7 @@ function vSettings(c){const st=c.settings||{};const tog=(k,label,help)=>`<div cl
  return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Settings"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Settings</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
  <span class="lab">For ${esc(c.name)}</span>${tog('hideHero','Hide hero points','For groups that don\'t use hero points.')}${tog('noAmmo','Don\'t count ammo','Normal bullets, bolts and arrows aren\'t used up. Special ammo still is.')}
  <div class="row" style="justify-content:space-between;gap:12px"><div><b>Fist Strike</b><div class="mute" style="font-size:13px">Punch: 1d4 bludgeoning, agile, finesse, nonlethal.</div></div>${hasUnarmed(c)?`<span class="mute" style="flex:none;font-size:14px">✓ Added</span>`:`<button class="btn line sm" style="flex:none" data-a="addFist">Add Fist Strike</button>`}</div>
+ ${LIB.ready&&lkTodo(c)?`<div class="row" style="justify-content:space-between;gap:12px"><div><b>Link to the rules library</b><div class="mute" style="font-size:13px">For characters from Pathbuilder: rules text, weapon traits and Bulk, in a linked copy.</div></div><button class="btn line sm" style="flex:none" data-a="lkOpen">Review</button></div>`:''}
  ${WL.ok?`<span class="lab" style="margin-top:6px">On this device</span><div class="row" style="justify-content:space-between;gap:12px"><div><b>Keep the screen on</b><div class="mute" style="font-size:13px">While Path-Doer is open. Also the sun button on Play.</div></div><button class="pick" style="flex:none;min-width:64px" data-a="wake" aria-pressed="${WL.on}">${WL.on?'On':'Off'}</button></div>`:''}${SRV&&S.cfg&&S.cfg.count?`${WL.ok?'':'<span class="lab" style="margin-top:6px">On this device</span>'}<div class="row" style="justify-content:space-between;gap:12px"><div><b>Don't count my usage</b><div class="mute" style="font-size:13px">Path-Doer counts which screens and features are used, without cookies or anything about you or your characters.</div></div><button class="pick" style="flex:none;min-width:64px" data-a="gcOpt" aria-pressed="${gcOff()}">${gcOff()?'On':'Off'}</button></div>`:''}</div></div>`}
 function gcOff(){try{return localStorage.getItem('pd-nocount')==='1'}catch(e){return false}}
 
@@ -1385,12 +1386,82 @@ function skillPanel(c,s,x){const k=x.k,label=k==='perception'?'Perception':cap(k
  for(const [g,gl] of SKG){const R=L.filter(a=>a[1]===g).map(a=>[libFind(a[0],['action']),a[2]]).filter(a=>a[0]);if(!R.length)continue;
   h+=`<div class="skg">${gl}</div>`;for(const [e,t] of R){const need=t&&x.r<1;h+=line(e,plain(e.d.replace(/^\*\*Requirements\*\*[^\n]*\n+(---\n+)?/,''),90),t?` <span class="tag">${need?'Needs Trained':'Trained'}</span>`:'',need,g==='c'||g==='m'?'in':'out')}}
  return `<div class="skp">${h||'<div class="mute" style="font-size:13px">No actions listed for this skill.</div>'}</div>`}
+/* ---------- link an imported (Pathbuilder) character to the rules library ----------
+   Matches feats, features, weapons, armor, shield and gear by name, shows the list and the numbers that would change,
+   and makes a linked copy ("Name (linked)"); the original stays as it is. A row: {key, g, i, from, lib, how, why, parent}
+   how: linked (was already), exact, adjust (runes or word order), choice (a word Pathbuilder lists for a feat's choice),
+   drop (twice, or your ancestry/heritage/background), none (kept as it is). */
+const LK_FEAT=['feat','feature','action'];
+const lkBase=n=>String(n||'').replace(/^\+\d\s+/,'').replace(/\b(major |greater )?(striking|resilient)\s+/ig,'').trim();
+function lkItem(n,test){const b=lkBase(n),ok=e=>e&&(!test||test(e));let e=LIB.ready&&libFind(b,['item']);const m=/^(.*) \((.*)\)$/.exec(b);
+ if(m&&!(ok(e)&&e._n===norm(b))){const e2=libFind(m[2]+' '+m[1],['item']);if(ok(e2))return {e:e2,how:'adjust'}}
+ if(ok(e))return {e,how:b===n&&e._n===norm(n)?'exact':'adjust'};return null}
+function runeNote(w){return [num(w.pot)?'+'+num(w.pot)+' rune':'',['','striking','greater striking','major striking'][num(w.striking)]||''].filter(Boolean).join(', ')}
+function lkRows(c){const R=[],seen=new Set(),own={};for(const [k,v] of [['ancestry',c.ancestry],['heritage',c.heritage],['background',c.background]])if(v)own[norm(v)]=k;
+ (c.feats||[]).forEach((f,i)=>{const key='f'+i,base={key,g:'feat',i,from:f.name};
+  if(f.lib&&LIB.byId[f.lib]){seen.add(f.lib);R.push({...base,lib:f.lib,how:'linked'});return}
+  if(own[norm(f.name)]){R.push({...base,how:'drop',why:'already your '+own[norm(f.name)]});return}
+  const e=libFind(f.name,LK_FEAT),dk=e?e.i:norm(f.name);
+  if(seen.has(dk)&&!/\(/.test(f.name)){R.push({...base,how:'drop',why:'listed twice'});return}seen.add(dk);
+  R.push(e?{...base,lib:e.i,how:e._n===norm(f.name)?'exact':'adjust'}:{...base,how:'none'})});
+ for(const r of R)if(r.g==='feat'&&r.how==='none'&&r.from.split(' ').length<=2){const w=norm(r.from);
+  const par=R.find(p=>p.g==='feat'&&p.lib&&p!==r&&!/\(/.test(c.feats[p.i].name)&&/\bchoose|choice/i.test((LIB.byId[p.lib]||{}).d||'')&&new RegExp('\\b'+w+'\\b').test(norm((LIB.byId[p.lib]||{}).d||'')));
+  if(par){r.how='choice';r.parent=par.key;r.why='choice for '+LIB.byId[par.lib].n}}
+ (c.weapons||[]).forEach((w,i)=>{if(w.cat==='unarmed')return;const key='w'+i,base={key,g:'weapon',i,from:w.name,note:runeNote(w)};
+  if(w.lib&&LIB.byId[w.lib]){R.push({...base,lib:w.lib,how:'linked'});return}const m=lkItem(w.name,e=>!!e.w);R.push(m?{...base,lib:m.e.i,how:m.how}:{...base,how:'none'})});
+ if(c.armor&&c.armor.name&&c.armor.cat!=='unarmored'||c.armor&&c.armor.lib){const base={key:'a',g:'armor',from:c.armor.name};
+  if(c.armor.lib&&LIB.byId[c.armor.lib])R.push({...base,lib:c.armor.lib,how:'linked'});else{const m=lkItem(c.armor.name,e=>!!e.ar);R.push(m?{...base,lib:m.e.i,how:m.how}:{...base,how:'none'})}}
+ if(c.shield&&c.shield.on&&c.shield.name){const base={key:'s',g:'shield',from:c.shield.name};
+  if(c.shield.lib&&LIB.byId[c.shield.lib])R.push({...base,lib:c.shield.lib,how:'linked'});else{const m=lkItem(c.shield.name,e=>!!e.sh);R.push(m?{...base,lib:m.e.i,how:m.how}:{...base,how:'none'})}}
+ (c.items||[]).forEach((it,i)=>{const key='i'+i,base={key,g:'item',i,from:it.name};
+  if(it.lib&&LIB.byId[it.lib]){R.push({...base,lib:it.lib,how:'linked'});return}const m=lkItem(it.name);R.push(m?{...base,lib:m.e.i,how:m.how}:{...base,how:'none'})});
+ return R}
+/* how many things linking would connect (to offer it) */
+function lkTodo(c){if(!LIB.ready)return 0;return lkRows(c).filter(r=>r.lib&&r.how!=='linked'||r.how==='drop'||r.how==='choice').length}
+function lkType(e,f){if(e.k==='feat'){if((e.tr||[]).includes('archetype')||e.c==='archetype')return 'Archetype';return ({ancestry:'Ancestry',class:'Class',skill:'Skill',general:'General'})[e.c]||f.type||'Feat'}return 'Class feature'}
+function lkBuild(c,R){const n=clone(c),by=k=>R.find(r=>r.key===k);n.id=uid();n.name=c.name+' (linked)';n.linked=1;delete n.lvlUndo;
+ const feats=[];(c.feats||[]).forEach((f,i)=>{const r=by('f'+i);if(!r||r.how==='linked'||r.how==='none'||!r.lib&&r.how!=='drop'&&r.how!=='choice'){feats.push(clone(f));return}
+  if(r.how==='drop'||r.how==='choice')return;const e=LIB.byId[r.lib];feats.push({name:/\(/.test(f.name)&&e._n!==norm(f.name)?f.name:e.n,type:lkType(e,f),level:f.level,text:'',lib:e.i})});
+ for(const r of R)if(r.how==='choice'){const p=by(r.parent),pf=p&&feats.find(f=>f.lib===p.lib&&!/\(/.test(f.name));if(pf)pf.name+=' ('+r.from+')'}
+ n.feats=feats;
+ n.weapons=(c.weapons||[]).map((w,i)=>{const r=by('w'+i);if(!r||!r.lib||r.how==='linked')return clone(w);const e=LIB.byId[r.lib];
+  return Object.assign(libWeapon(e),{name:w.name,pot:w.pot,striking:w.striking,extra:w.extra||'',dmgBonus:w.dmgBonus||0},w.rank!=null&&w.rank!==''?{rank:w.rank}:{})});
+ const ra=by('a');if(ra&&ra.lib&&ra.how!=='linked'){const e=LIB.byId[ra.lib],A=e.ar;n.armor=Object.assign({},c.armor,{cat:A.cat,ac:A.ac,dexCap:A.dex??99,check:A.check,spd:A.spd,str:A.str,lib:e.i})}
+ const rs=by('s');if(rs&&rs.lib&&rs.how!=='linked'){const e=LIB.byId[rs.lib],H=e.sh;n.shield=Object.assign({},c.shield,{ac:H[0],hard:H[1],max:H[2],bt:H[3],hp:Math.min(num(c.shield.hp,H[2]),H[2]),lib:e.i})}
+ n.items=(c.items||[]).map((it,i)=>{const r=by('i'+i),x=clone(it);if(!r||!r.lib||r.how==='linked')return x;const e=LIB.byId[r.lib];x.lib=e.i;if(!x.bulk&&e.b)x.bulk=e.b;
+  if(r.how==='adjust'&&!/^\+\d/.test(it.name)&&!/(striking|resilient)/i.test(it.name))x.name=e.n;return x});
+ return fix(n)}
+function lkDiff(c,n){const a=stats(c),b=stats(n),out=[],add=(l,x,y)=>{if(String(x)!==String(y))out.push([l,x,y])};
+ add('AC',a.ac.v,b.ac.v);add('Fortitude',sg(a.fort.v),sg(b.fort.v));add('Reflex',sg(a.ref.v),sg(b.ref.v));add('Will',sg(a.will.v),sg(b.will.v));add('Perception',sg(a.per.v),sg(b.per.v));
+ add('Speed',a.speed+' ft',b.speed+' ft');add('Max HP',a.maxHP,b.maxHP);
+ a.strikes.forEach((st,i)=>{const t=b.strikes[i];if(!t)return;add(st.w.name+' attack',sg(st.a[0]),sg(t.a[0]));add(st.w.name+' damage',st.dmg.trim(),t.dmg.trim())});return out}
+function vLink(c){const L=S.ov.lk;if(!LIB.ready)return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1"><div class="mute">Loading the library…</div></div></div>`;
+ if(L.pick){const r=L.rows.find(x=>x.key===L.pick),q=norm(S.lkq||''),kinds=r.g==='feat'?LK_FEAT:['item'],test=r.g==='weapon'?e=>!!e.w:r.g==='armor'?e=>!!e.ar:r.g==='shield'?e=>!!e.sh:()=>true;
+  const list=q.length<2?[]:LIB.all.filter(e=>kinds.includes(e.k)&&test(e)&&(e._n.includes(q)||e._w.some(w=>w.startsWith(q)))).slice(0,40);
+  return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Pick a match"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Match for ${esc(r.from)}</h2><button class="btn line sm" data-a="lkBack" aria-label="Back">${ICON.x}</button></div>
+  <input class="in" id="lkq" data-ui="lkq" placeholder="Search the library" value="${esc(S.lkq||'')}" autocomplete="off" aria-label="Search the library">
+  <button class="item" style="text-align:left" data-a="lkSet" data-id=""><b>Keep it as it is</b> <span class="mute" style="font-size:12px">not linked</span></button>
+  <div id="lkqlist" style="display:flex;flex-direction:column;gap:6px">${list.map(e=>`<button class="lrow" data-a="lkSet" data-id="${e.i}"><div style="flex:1;min-width:0"><b>${esc(e.n)}</b> <span class="mute" style="font-size:12px">${esc(e.k==='item'?e.c||'item':e.k)}${e.l!=null?' '+e.l:''}</span><div class="snip">${esc(plain(e.d,90))}</div></div></button>`).join('')||`<div class="mute" style="font-size:13px">${q.length<2?'Type at least 2 letters.':'Nothing found.'}</div>`}</div></div></div>`}
+ const R=L.rows,G=[['feat','Feats and features'],['weapon','Weapons'],['armor','Armor and shield'],['item','Gear']];
+ const ic={exact:['✓','var(--green)'],adjust:['≈','var(--gold)'],choice:['≈','var(--gold)'],linked:['✓','var(--mute)'],none:['✗','var(--mute)'],drop:['–','var(--mute)']};
+ const eqs=new Set(R.filter(r=>r.g!=='feat'&&r.g!=='item').map(r=>norm(r.from))),cnt=k=>R.filter(r=>r.how===k&&!(r.g==='item'&&eqs.has(norm(r.from)))).length;
+ const row=r=>{const [i,col]=ic[r.how];const e=r.lib&&LIB.byId[r.lib];const to=r.how==='drop'?'removed: '+r.why:r.how==='choice'?r.why:r.how==='none'?'kept as it is (not in the library)':e?(e.n+(r.note?' · '+r.note:'')):'';
+  return `<div class="item lkrow" style="align-items:center"><span style="width:18px;text-align:center;color:${col};font-weight:700;flex:none">${i}</span><div style="flex:1;min-width:0"><b>${esc(r.from)}</b><div class="mute" style="font-size:12px">${r.how==='exact'||r.how==='linked'?'':'→ '}${esc(r.how==='exact'?(r.note?r.note:'same name in the library'):to)}</div></div>${r.how==='drop'||r.how==='choice'?'':`<button class="btn line sm" style="flex:none" data-a="lkPick" data-k="${r.key}">Change</button>`}</div>`};
+ let h=`<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Link to the rules library"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Link to the rules library</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
+ <div class="mute" style="font-size:14px">Path-Doer matched ${esc(c.name)} with the rules library, for rules text, traits and Bulk. Check the list, then make a linked copy. This version stays as it is.</div>
+ <div style="font-size:14px"><b style="color:var(--green)">${cnt('exact')} matched</b> · <b style="color:var(--gold)">${cnt('adjust')+cnt('choice')} adjusted</b> · ${cnt('none')} kept as is · ${cnt('drop')} removed${cnt('linked')?' · '+cnt('linked')+' already linked':''}</div>`;
+ const eq=new Set(R.filter(r=>r.g!=='feat'&&r.g!=='item').map(r=>norm(r.from))),shown=r=>r.how!=='linked'&&!(r.g==='item'&&eq.has(norm(r.from)));
+ for(const [g,gl] of G){const rows=R.filter(r=>(g==='armor'?r.g==='armor'||r.g==='shield':r.g===g)&&shown(r));if(!rows.length)continue;h+=`<span class="lab" style="margin-top:6px">${gl}</span>${rows.map(row).join('')}`}
+ const n=lkBuild(c,R),D=lkDiff(c,n);
+ h+=`<span class="lab" style="margin-top:6px">Numbers that change</span>`+(D.length?`<div class="card" style="gap:4px;padding:10px 12px">${D.map(([l,x,y])=>`<div class="row" style="justify-content:space-between;gap:8px;font-size:14px"><span>${esc(l)}</span><span><span class="mute">${esc(String(x))}</span> → <b>${esc(String(y))}</b></span></div>`).join('')}</div><div class="mute" style="font-size:12px">From traits and rules the library knows, such as agile, finesse or exact armor numbers.</div>`:`<div class="mute" style="font-size:14px">None: your numbers stay the same.</div>`);
+ return h+`<button class="btn gold" data-a="lkGo">Make linked copy</button></div></div>`}
 function vSheet(c,s){
  const st=S.stab;
  let ban='';
  if(c.lvl)ban+=`<div class="banner"><div style="flex:1"><b>Level-up to ${c.lvl.to} in progress</b><div class="mute" style="font-size:13px">Pick up where you left off.</div></div><button class="btn gold sm" data-a="lvOpen">Continue</button></div>`;
  else if(c.todo&&c.todo.length){const kinds=new Set(c.todo.map(x=>x.kind));ban+=`<div class="banner" style="flex-direction:column;align-items:stretch;gap:6px"><b>${kinds.size>1?'To finish':kinds.has('create')?'Finish your character':'Finish level-up'}</b>${c.todo.map(x=>`<div class="todo"><button class="tick" data-a="todoTick" data-id="${esc(x.id)}" aria-label="Mark done: ${esc(x.t)}"></button><span style="flex:1">${esc(x.t)}</span>${x.go?`<button class="btn line sm" data-a="todoGo" data-id="${esc(x.id)}">${TODO_GO[x.go]||'Go'}</button>`:''}</div>`).join('')}</div>`}
  if(c.lvlUndo&&!c.lvl)ban+=`<div class="row mute" style="font-size:13px;justify-content:space-between;padding:0 4px"><span>${c.lvlUndo.kind==='pb'?'Updated from Pathbuilder':'Levelled up to '+c.level}</span><button class="btn line sm" data-a="lvUndoAsk">Undo</button></div>`;
+ if(!c.linked&&!c.ui.lkHide&&lkTodo(c)>=3)ban+=`<div class="card lkban" style="gap:8px"><div><b>Imported from Pathbuilder?</b><div class="mute" style="font-size:13px">Link it to the rules library for rules text, weapon traits and Bulk. Path-Doer makes a linked copy; this one stays.</div></div><div class="row" style="gap:8px"><button class="btn gold sm" data-a="lkOpen">Review the links</button><button class="btn line sm" data-a="lkHide">Not now</button></div></div>`;
  const tabs=[['skills','Skills'],['feats','Feats'],['gear','Gear']].concat(spellsShown(c)?[['spells','Spells']]:[]).concat([['notes','Notes']]);
  let h=ban+`<section class="attrs">${ATTRS.map(k=>`<div><div class="mute" style="font-size:11px;font-weight:600">${ANAME[k]}</div><b style="font-size:19px">${sg(c.attrs[k])}</b>${c.partial&&c.partial[k]?'<div style="font-size:10px;color:var(--gold)">+½</div>':''}</div>`).join('')}</section>
  <div class="seg" role="group" aria-label="Sheet sections">${tabs.map(([k,l])=>`<button data-a="stab" data-v="${k}" aria-pressed="${st===k}">${l}</button>`).join('')}</div>`;
@@ -1504,6 +1575,7 @@ function vOverlay(c){
  if(S.ov==='settings')return vSettings(c);
  if(S.ov==='rest')return vRest(c);
  if(S.ov&&S.ov.cast)return vCast(c);
+ if(S.ov&&S.ov.lk)return vLink(c);
  if(S.ov&&S.ov.sparkTo)return vSparkTo(c);
  if(S.ov&&S.ov.ammo!=null)return vAmmo(c);
  if(S.ov&&S.ov.staffPrep)return vStaffPrep(c);
@@ -1712,7 +1784,7 @@ function vLevel(c){
   const gain=(p.ce?p.ce.prog.hp:c.hpCls)+c.attrs.con+c.hpPerLvl;
   const items=[`+${gain} max HP`].concat(p.features.map(n=>'Class feature: '+n),p.slots.map(x=>SLOTN[x]),p.ski?['Skill increase']:[],p.boosts?['Four attribute boosts']:[],p.caster?['Spell slots (check)']:[]);
   h+=`<section class="card"><div class="mute">At level ${L.to} you get:</div><ul class="chk">${items.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>${p.known?'':`<div style="font-size:13px;color:var(--gold)">Path-Doer doesn't know the class “${esc(c.cls||'(none)')}”, so this uses the standard schedule. Check it against your class.</div>`}</section>
-  <section class="card" style="gap:8px"><div class="mute" style="font-size:14px">Levelled up in Pathbuilder already?</div><button class="btn line" data-a="pbUpdate">Update from Pathbuilder instead</button></section>`;
+  ${c.linked?'':`<section class="card" style="gap:8px"><div class="mute" style="font-size:14px">Levelled up in Pathbuilder already?</div><button class="btn line" data-a="pbUpdate">Update from Pathbuilder instead</button></section>`}`;
  }
  if(st==='hp'){
   const after=applyLvl(c),a=maxHP(c,0),b=maxHP(after,0);
@@ -2219,6 +2291,12 @@ const A={
  actFold(){const c=cur();c.ui.actOpen=!actOpen(c);if(c.ui.actOpen)loadLib();save(c)},
  actPin(e){const c=cur(),id=e.dataset.id,x=LIB.byId[id];c.pinAct=c.pinAct||[];if(x&&!isActPinned(c,id))c.ui[actGroup(x)==='in'?'actIn':'actOut']=true;
   if(isActPinned(c,id)){c.pinAct=c.pinAct.filter(y=>y.id!==id);toast('Unpinned')}else{c.pinAct.push({id,grp:x?actGroup(x):'in'});c.ui.actOpen=true;toast('Pinned to Play: '+(x?x.n:'action'))}save(c)},
+ lkOpen(){const c=cur();if(!LIB.ready){loadLib();return toast('Loading the library… try again in a moment')}S.lkq='';S.ov={lk:{rows:lkRows(c),pick:null}}},
+ lkHide(){const c=cur();c.ui.lkHide=true;save(c);toast('You can still do it from Settings')},
+ lkPick(e){S.lkq='';S.ov.lk.pick=e.dataset.k},
+ lkBack(){S.ov.lk.pick=null},
+ lkSet(e){const L=S.ov.lk,r=L.rows.find(x=>x.key===L.pick);if(r){const id=e.dataset.id;r.lib=id||undefined;r.how=id?'adjust':'none';if(id&&LIB.byId[id]&&LIB.byId[id]._n===norm(r.from))r.how='exact'}L.pick=null},
+ lkGo(){const c=cur(),n=lkBuild(c,S.ov.lk.rows);n.updated=Date.now();S.chars[n.id]=n;save(n,true);S.cur=n.id;S.ov=null;S.tab='sheet';S.stab='feats';toast('Linked copy made: '+n.name+'. The Pathbuilder version is still in your list.')},
  skOpen(e){S.skOpen=S.skOpen===e.dataset.v?'':e.dataset.v;loadLib()},
  skPin(e){const c=cur(),id=e.dataset.id,k=e.dataset.sk,x=LIB.byId[id];if(!x)return;c.pinAct=c.pinAct||[];
   if(isSkPinned(c,id,k)){c.pinAct=c.pinAct.filter(y=>!(y.id===id&&(y.sk===k||!y.sk)));save(c);return toast('Unpinned '+x.n)}
@@ -2426,6 +2504,7 @@ document.addEventListener('input',e=>{
  if(t.dataset.ui==='crq'){S.crq=t.value;const c=cur(),l=$('#crlist');if(l&&c&&c.cr)l.innerHTML=crListRows(c)}
  if(t.dataset.ui==='gq'){S.gq=t.value;const c=cur(),l=$('#gqlist');if(l&&c&&c.cr)l.innerHTML=gearRows(c)}
  if(t.dataset.ui==='aq'){S.aq=t.value;const c=cur(),l=$('#aqlist');if(l&&c)l.innerHTML=actPickRows(c);return}
+  if(t.dataset.ui==='lkq'){S.lkq=t.value;render(true);const i=$('#lkq');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}return}
   if(t.dataset.ui==='isq'){S.isq=t.value;const c=cur(),l=$('#isqlist'),it=c&&S.ov&&c.items.find(i=>i.id===S.ov.ispell);if(l&&it)l.innerHTML=itemSpellRows(c,it);return}
   if(t.dataset.ui==='iq'){S.iq=t.value;const c=cur(),l=$('#iqlist');if(l&&c)l.innerHTML=itemPickRows(c);return}
   if(t.dataset.ui==='sq'){S.sq=t.value;const c=cur(),l=$('#sqlist');if(l&&c&&(c.cr||c.lvl||(S.ov&&['grant','prep'].includes(S.ov.ctx))))l.innerHTML=spellRows(c)}
