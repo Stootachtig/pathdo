@@ -278,7 +278,7 @@ function loadLib(){
  LIB.loading=Promise.all(LIBFILES.map(f=>fetch('lib/'+f+'.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(a=>{LIB.done++;libProg();return a}))).then(parts=>{
   const all=[].concat(...parts);
   for(const e of all){e._n=norm(e.n);e._w=e._n.split(' ');e._t=(e.tr||[]).join(' ');LIB.byId[e.i]=e}
-  LIB.all=all;LIB.ready=true;LIB.loading=null;render();
+  LIB.all=all;LIB.ix=null;LIB.ready=true;LIB.loading=null;render();
   fetch('lib/about.json',{cache:'no-cache'}).then(r=>r.json()).then(a=>{LIB.about=a}).catch(()=>{});
  }).catch(err=>{LIB.err="The library couldn't load. Check your connection and try again.";LIB.loading=null;render()});
  return LIB.loading;
@@ -312,7 +312,12 @@ function libSearch(q,f){
  out.sort((a,b)=>b[0]-a[0]||(a[1].l??-1)-(b[1].l??-1)||a[1].n.localeCompare(b[1].n));
  return out.slice(0,60).map(x=>x[1]);
 }
-function libFind(name,kinds){if(!LIB.ready)return null;const n=norm(String(name).replace(/\s*\([^)]*\)\s*$/,''));const full=norm(name);return LIB.all.find(e=>kinds.includes(e.k)&&e._n===full)||LIB.all.find(e=>kinds.includes(e.k)&&e._n===n)||null}
+/* find a library entry by exact name (or the name without a "(…)" ending). Uses an index of kind+name built once,
+   so characters whose feats aren't linked to the library (Pathbuilder imports) stay fast. Same result as scanning in order. */
+function libFind(name,kinds){if(!LIB.ready)return null;
+ if(!LIB.ix){const m=new Map();LIB.all.forEach((e,pos)=>{const k=e.k+'|'+e._n;if(!m.has(k))m.set(k,pos)});LIB.ix=m}
+ const pick=nm=>{let best=-1;for(const k of kinds){const p=LIB.ix.get(k+'|'+nm);if(p!=null&&(best<0||p<best))best=p}return best<0?null:LIB.all[best]};
+ return pick(norm(name))||pick(norm(String(name).replace(/\s*\([^)]*\)\s*$/,'')))||null}
 function featType(e){const tr=e.tr||[];if(tr.includes('archetype'))return 'Archetype';return ({ancestry:'Ancestry',class:'Class',skill:'Skill',general:'General',classfeature:'Class feature'})[e.c]||'Other'}
 const inl=t=>esc(t).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>');
 function md(t){return String(t||'').split(/\n\n+/).map(b=>{if(b.trim()==='---')return '<hr>';const ls=b.split('\n');if(ls.every(l=>l.startsWith('• ')))return '<ul>'+ls.map(l=>'<li>'+inl(l.slice(2))+'</li>').join('')+'</ul>';return '<p>'+ls.map(inl).join('<br>')+'</p>'}).join('')}
@@ -960,7 +965,7 @@ function warnBtn(a,id,label,why,cls,extra){const arm=!!why&&S.arm===a+'|'+id;
 function warnLine(a,id,why){return why&&S.arm===a+'|'+id?`<div class="warnline" style="flex-basis:100%">${esc(why)} Tap again to do it anyway.</div>`:''}
 function actRow(c,s,x,i){const e=LIB.byId[x.id];if(!e)return '';const sk=actSkill(c,s,e),cost=ACOST[e.a],re=e.a==='r';
  return `<div class="item" style="align-items:center;flex-wrap:wrap"><button style="flex:1;text-align:left;min-height:44px;min-width:0" data-a="libOpen" data-id="${e.i}"><div class="row" style="gap:6px;align-items:baseline;flex-wrap:wrap"><b>${esc(e.n)}</b>${ACTXT[e.a]?`<span style="color:var(--gold);font-size:12px">${ACTXT[e.a]}</span>`:''}${sk?`<span style="font-size:13px">${esc(sk.name)} <b>${sg(sk.v)}</b></span>`:''}</div><div class="mute" style="font-size:12px">${esc(plain(e.d,90))}</div></button>
- <button class="pin" data-a="actMove" data-i="${i}" aria-label="Move to ${x.grp==='out'?'In combat':'Out of combat'}" title="Move to ${x.grp==='out'?'In combat':'Out of combat'}" style="font-size:15px">⇅</button>${x.grp==='in'&&(cost||re)?(()=>{const left=actionsLeft(c),why=re?(c.combat.reaction?'You already used your reaction this round.':''):cost>left?'It costs '+plural(cost,'action')+' and you have '+left+' left this turn.':'';return warnBtn('actUse',e.i,'Use',why)+warnLine('actUse',e.i,why)})():''}</div>`}
+ <button class="pin" data-a="actMove" data-i="${i}" aria-label="Move to ${x.grp==='out'?'In combat':'Out of combat'}" title="Move to ${x.grp==='out'?'In combat':'Out of combat'}" style="font-size:15px">⇅</button>${x.grp==='in'&&(cost||re)?(()=>{const left=actionsLeft(c,s),why=re?(c.combat.reaction?'You already used your reaction this round.':''):cost>left?'It costs '+plural(cost,'action')+' and you have '+left+' left this turn.':'';return warnBtn('actUse',e.i,'Use',why)+warnLine('actUse',e.i,why)})():''}</div>`}
 function vPlayActions(c,s){const L=(c.pinAct||[]).map((x,i)=>[x,i]).filter(([x])=>LIB.ready?LIB.byId[x.id]:true),open=actOpen(c);
  const names=L.map(([x])=>LIB.ready&&LIB.byId[x.id]?LIB.byId[x.id].n:'').filter(Boolean);
  let h=`<section class="card" style="padding:0;gap:0"><button class="sechead" style="padding:14px 16px;gap:10px" data-a="actFold" aria-expanded="${open}">${chev(open)}<span class="lab" style="white-space:nowrap;flex:none">Pinned actions</span><span class="mute" style="flex:1;min-width:0;text-align:right;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(names.length?names.join(', '):'none yet')}</span></button>`;
@@ -1010,7 +1015,7 @@ function ikonDmg(c,w){const ik=sparkIkon(c),fx=ik&&IKON_FX[ik.n];if(!fx||!fx.dmg
 function sparkFree(c){const cb=c.combat;return cb.round===1&&!cb.used.some(Boolean)&&!cb.freeShift}
 function imbuedInto(c,id){return ((c.ikon||{})[id]||{}).into||''}
 const COSTN={'◆':1,'◆◆':2,'◆◆◆':3};
-function actionsLeft(c){const cb=c.combat,s=stats(c);let n=0;for(let i=0;i<s.actions;i++)if(!cb.used[i])n++;return n}
+function actionsLeft(c,s){const cb=c.combat;s=s||stats(c);let n=0;for(let i=0;i<s.actions;i++)if(!cb.used[i])n++;return n}
 /* spend what's left when a player does it anyway (two taps) */
 function spendUpTo(c,n){const cb=c.combat,s=stats(c);for(let i=0;i<s.actions&&n>0;i++)if(!cb.used[i]){cb.used[i]=true;n--}}
 function spendActions(c,n){const cb=c.combat,s=stats(c),free=[];for(let i=0;i<s.actions;i++)if(!cb.used[i])free.push(i);if(free.length<n)return false;free.slice(0,n).forEach(i=>cb.used[i]=true);return true}
@@ -1020,13 +1025,13 @@ function vSpark(c,s){const {base,imbued}=ikonsOf(c),act=sparkIkon(c),L=c.level;
  if(base.length<3)h+=`<div class="row" style="justify-content:space-between;gap:8px"><span class="mute" style="font-size:14px">${base.length?'You have '+base.length+' of 3 ikons.':'Choose your three ikons.'}</span><button class="btn line sm" data-a="ikonPick">+ Add an ikon</button></div>`;
  const firstFree=sparkFree(c);
  for(const e of base){const on=act&&act.i===e.i,kind=ikonKind(e),P=ikonParts(e),fx=IKON_FX[e.n],mine=imbued.filter(x=>imbuedInto(c,x.i)===e.i),link=((c.ikon||{})[e.i]||{}).w;
-  h+=`<div class="ikon ${on?'on':''}"><div class="row" style="justify-content:space-between;gap:8px;align-items:flex-start"><button style="text-align:left;flex:1;min-width:0" data-a="libOpen" data-id="${e.i}"><b style="font-size:16px">${on?'✦ ':''}${esc(e.n)}</b> <span class="mute" style="font-size:12px">${kind} ikon</span></button>${on?`<button class="btn line sm" style="flex:none" data-a="sparkShift" data-id="">Pull into you</button>`:(()=>{const why=!firstFree&&actionsLeft(c)<1?'You have no actions left this turn.':'';return warnBtn('sparkShift',e.i,firstFree?'Shift here (free)':'Shift here ◆',why)})()}</div>${warnLine('sparkShift',e.i,!firstFree&&actionsLeft(c)<1?'You have no actions left this turn.':'')}`;
+  h+=`<div class="ikon ${on?'on':''}"><div class="row" style="justify-content:space-between;gap:8px;align-items:flex-start"><button style="text-align:left;flex:1;min-width:0" data-a="libOpen" data-id="${e.i}"><b style="font-size:16px">${on?'✦ ':''}${esc(e.n)}</b> <span class="mute" style="font-size:12px">${kind} ikon</span></button>${on?`<button class="btn line sm" style="flex:none" data-a="sparkShift" data-id="">Pull into you</button>`:(()=>{const why=!firstFree&&actionsLeft(c,s)<1?'You have no actions left this turn.':'';return warnBtn('sparkShift',e.i,firstFree?'Shift here (free)':'Shift here ◆',why)})()}</div>${warnLine('sparkShift',e.i,!firstFree&&actionsLeft(c,s)<1?'You have no actions left this turn.':'')}`;
   if(kind==='weapon'&&fx&&fx.dmg){const ws=c.weapons.map(w=>w.name);h+=`<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center"><span class="mute" style="font-size:13px">Strike:</span>${ws.length?ws.map(n=>`<button class="pick sm" data-a="ikonWeapon" data-id="${e.i}" data-w="${esc(n)}" aria-pressed="${link===n}">${esc(n)}</button>`).join(''):'<span class="mute" style="font-size:13px">add the weapon under Edit › Weapons</span>'}</div>`}
   if(on){const bits=[];if(fx&&fx.mods)bits.push(...fx.mods.map(m=>'+'+m.amt+' status bonus to '+(m.tg[0]==='atk'?'attack rolls':m.tg[0]==='ac'?'AC':m.tg[0]==='per'?'Perception':m.tg[0]==='will'?'Will saves':'Fortitude saves')));if(fx&&fx.speed)bits.push('+'+fx.speed+' feet Speed');
    if(fx&&fx.dmg)bits.push(link?esc(link)+' Strikes: +'+fx.dmg[0]+' '+fx.dmg[1]+' per weapon die':'pick the Strike above to add the damage to it');if(fx&&fx.note)bits.push(fx.note(L));
    h+=`<div style="display:flex;flex-direction:column;gap:6px;padding-top:6px;border-top:1px solid var(--line)"><span class="lab" style="color:var(--gold)">While the spark is here</span>${bits.length?`<div style="font-size:14px;color:var(--blue)">${bits.map(esc).join('<br>')}${fx&&(fx.mods||fx.speed||fx.dmg)?'<div class="mute" style="font-size:12px">Already in your numbers.</div>':''}</div>`:''}${P.im?`<div style="font-size:14px">${esc(P.im)}</div>`:''}${mine.map(x=>{const q=ikonParts(x);return q.im?`<div style="font-size:14px"><b>${esc(x.n)}:</b> ${esc(q.im)}</div>`:''}).join('')}`;
    const trs=[[e,P]].concat(mine.map(x=>[x,ikonParts(x)])).filter(([,q])=>q.tn);
-   const again=c.combat.transRound===c.combat.round,left=actionsLeft(c);
+   const again=c.combat.transRound===c.combat.round,left=actionsLeft(c,s);
    for(const [x,q] of trs){const short=(COSTN[q.ta]||0)>left,warn=again||short,arm=warn&&S.arm==='transcend|'+x.i;h+=`<div class="item" style="align-items:center;flex-wrap:wrap"><button style="flex:1;text-align:left;min-width:0" data-a="libOpen" data-id="${x.i}"><b>${esc(q.tn)}</b> <span style="color:var(--gold);font-size:12px">${esc(q.ta)}</span><div class="mute" style="font-size:12px">${esc(plain(q.tt,90))}</div></button><button class="btn ${warn?'line':'gold'} sm ${arm?'armed':''}" style="flex:none" data-a="transcend" data-id="${x.i}" ${warn?'data-warn="1"':''}>${arm?'Use anyway':'Use'}</button>${arm?`<div class="warnline" style="flex-basis:100%">${[again?'You already Sparked Transcendence this round; usually that\'s once per round.':'',short?'It costs '+plural(COSTN[q.ta],'action')+' and you have '+left+' left this turn.':''].filter(Boolean).join(' ')} Tap again to use it anyway.</div>`:''}</div>`}
    h+=`</div>`}
   else if(mine.length)h+=`<div class="mute" style="font-size:12px">Imbued: ${mine.map(x=>esc(x.n)).join(', ')}</div>`;

@@ -86,5 +86,12 @@ with sync_playwright() as p:
     ok("Imbued: Hurl at the Horizon" in main(pg), "imbued feat shown on its ikon")
     pg.reload(); pg.wait_for_timeout(800); pg.click("text=Aurelia"); pg.wait_for_timeout(800)
     ok("In Thousand-League Sandals" in main(pg), "spark position kept after reload")
+    # a character imported from Pathbuilder: feats aren't linked to the library. The Play screen must stay fast
+    # (each tap redraws it; slow name lookups once made a redraw take seconds and froze phones)
+    pg.evaluate("""()=>{const c=cur();c.feats=c.feats.map(f=>({name:f.name,text:'',type:'Class feature',level:''}));
+      for(const n of ['Shield Block','Reactive Shield','Canny Acumen (Perception)','Fleet','Titan Wrestler','Darkvision','Humble Strikes','The Radiant','Shift Immanence','Spark Transcendence','Not A Real Feat','Another Unknown'])c.feats.push({name:n,text:'',type:'Class',level:1});save(c);render(true)}""")
+    ms = pg.evaluate("()=>{const t0=performance.now();for(let i=0;i<10;i++)render(true);return (performance.now()-t0)/10}")
+    ok(ms < 150, f"Play redraw with unlinked feats stays fast ({ms:.1f} ms)")
+    ok("In Thousand-League Sandals" in main(pg), "ikons still found by name")
     b.close()
 print("ERRORS:", errors); sys.exit(1 if errors else 0)
