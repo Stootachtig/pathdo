@@ -143,5 +143,20 @@ with sync_playwright() as p:
     ok("1d10" in eb.inner_text() and pg2.locator("[data-a=act][aria-pressed=true]").count() == used0 + 1 and "1 action" in pg2.locator(".toast").last.inner_text(), "two hands: 1d10, costs 1 action")
     eb.locator("[data-a=gripSet][data-v='1']").click(); pg2.wait_for_timeout(150)
     ok("1d6" in eb.inner_text() and pg2.locator("[data-a=act][aria-pressed=true]").count() == used0 + 1 and "free" in pg2.locator(".toast").last.inner_text(), "back to one hand: 1d6, free")
+    # Versatile P: a damage type switch, free
+    eb.locator("[data-a=versSet][data-v='1']").click(); pg2.wait_for_timeout(120)
+    ok("piercing" in eb.inner_text() and pg2.locator("[data-a=act][aria-pressed=true]").count() == used0 + 1, "Versatile P: switch to piercing, free")
+    eb.locator("[data-a=versSet][data-v='0']").click(); pg2.wait_for_timeout(120)
+    ok("bludgeoning" in eb.inner_text(), "and back to bludgeoning")
+    # a shield needs a free hand (the sample has a shield only if on; turn it on through stats-free path: check grip warning both ways)
+    def addw(n):
+        pg2.click("nav >> text=Rules"); pg2.fill("#rq", n); pg2.wait_for_timeout(1200)
+        pg2.click(f".lrow:has(b:text-is('{n}')) >> nth=0"); pg2.wait_for_timeout(200); pg2.click("#sheet [data-a=libAddStrike]"); pg2.wait_for_timeout(150)
+        if pg2.locator("#sheet .ovb").count(): pg2.click("#sheet [data-a=closeOv] >> nth=-1")
+        pg2.click("nav >> text=Play"); pg2.wait_for_timeout(250)
+        return pg2.locator(f"section:has-text('Strikes') > div:has(b:text-is('{n}'))").first
+    ra = addw("Rapier"); ok("Crit: 2×(1d6" in ra.inner_text() and "+ 1d8 deadly piercing" in ra.inner_text(), "Deadly d8: crit line " + ra.inner_text().split("Crit: ")[-1].split(chr(10))[0])
+    aq = addw("Arquebus"); ok("Crit: 2×(1d12" in aq.inner_text() and "+ 1d12 fatal piercing" in aq.inner_text(), "Fatal d12: dice become d12 plus one more")
+    ok("Crit:" not in eb.inner_text(), "no crit line without Deadly or Fatal")
     b.close()
 print("ERRORS:", errors); sys.exit(1 if errors else 0)

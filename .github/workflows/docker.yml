@@ -43,7 +43,7 @@ jobs:
       fail-fast: false
       matrix:
         test: [test_app, test_effects, test_gear, test_library, test_levelup, test_creator, test_spells,
-               test_grants, test_wake, test_casting, test_strikes, test_actions, test_exemplar, test_guns, test_magic, test_errors, test_skills, test_link]
+               test_grants, test_wake, test_casting, test_strikes, test_actions, test_exemplar, test_guns, test_magic, test_errors, test_skills, test_link, test_hands]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

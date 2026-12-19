@@ -428,8 +428,9 @@ function stats(c){
   const dAttr=w.dmgAttr==='str'?a.str:w.dmgAttr==='half'?Math.max(0,Math.floor(a.str/2)):0;
   const dm=mods(c,['dmg',w.dmgAttr!=='none'?'strdmg':'x'],cm);
   const dmod=dAttr+num(w.dmgBonus)+dm.n;
-  const dice=(1+num(w.striking))+((w0.grip===2&&twoHandDie(w0))||w.die||'d6');
-  return {w,a:[base+m.n,base+m.n-map,base+m.n-2*map],mod:m,dmg:dice+(dmod?(dmod>0?'+':'−')+Math.abs(dmod):'')+(w.extra?' + '+w.extra:'')+' '+(w.dtype||'')+ikonDmg(c,w),dmod:dm}});
+  const nd=1+num(w.striking),die=(w0.grip===2&&twoHandDie(w0))||w.die||'d6';
+  const ms=dmod?(dmod>0?'+':'−')+Math.abs(dmod):'',ex=(w.extra?' + '+w.extra:''),ik=ikonDmg(c,w),dt=(w0.vers&&versOf(w0)?DT[versOf(w0)]:w.dtype)||'';
+  return {w,a:[base+m.n,base+m.n-map,base+m.n-2*map],mod:m,dmg:nd+die+ms+ex+' '+dt+ik,crit:critText(w0,w,nd,die,ms,ex+ik,dt),dmod:dm}});
  const drained=cm.drained||0;
  out.maxHP=maxHP(c,drained);
  let spd=c.speed;if(c.armor.cat!=='unarmored'&&c.armor.spd){spd+=c.armor.spd+(armorBlocks(c)?0:5)}if(cm.encumbered)spd-=10;{const ik=sparkIkon(c),fx=ik&&IKON_FX[ik.n];if(fx&&fx.speed)spd+=fx.speed}out.speed=Math.max(5,spd);
@@ -664,7 +665,7 @@ const GC_EV={crDone:'new-character-guided',newQuick:'new-character-quick',doImpo
  lkGo:'link-to-library',castGo:()=>{const o=S.ov&&S.ov.cast;if(!o)return '';if(o.item){const c=cur(),it=c&&c.items.find(i=>i.id===o.item);return 'cast-from-'+((it&&magicKind(it))||'item')}return 'cast-spell'},
  restGo:'rest',next:'next-turn',endFight:'end-fight',block:'shield-block',addCond:'add-condition',applyCond:'add-condition',addEff:'add-effect',libFx:'add-effect',
  actUse:'use-pinned-action',actPin:'pin-action',actPickAdd:'pin-action',itUse:'use-pinned-gear',itPin:'pin-gear',spPin:'pin-spell',innUse:'use-innate-spell',
- gunShoot:'gun-shoot',gunReload:'gun-reload',gunWay:'gun-way-reload',gunMode:'gun-switch-melee-ranged',gripSet:'switch-grip',sparkShift:'exemplar-shift-spark',transcend:'exemplar-transcend',
+ gunShoot:'gun-shoot',gunReload:'gun-reload',gunWay:'gun-way-reload',gunMode:'gun-switch-melee-ranged',gripSet:'switch-grip',pdAdd:'persistent-damage',versSet:'switch-damage-type',sparkShift:'exemplar-shift-spark',transcend:'exemplar-transcend',
  staffGo:'prepare-staff',drainGo:'drain-bonded-item',substGo:'spell-substitution',blendTo:'spell-blending',
  libAddItem:'library-add-gear',libAddStrike:'library-add-strike',libAddSpell:'library-add-spell',libAddFeat:'library-add-feat',
  wake:'keep-screen-on',addFist:'add-fist-strike',setTog:t=>'setting-'+String(t.dataset.k||'').replace(/[A-Z]/g,m=>'-'+m.toLowerCase())};
@@ -1123,10 +1124,30 @@ function softSpend(c,n){if(!n)return '';return spendActions(c,n)?` (${n} action$
 const OUT_OF_AMMO="Out of ammo. Add some in Gear, or turn on Don't count ammo in Settings";
 /* Two-Hand dX: held in two hands the weapon uses the bigger die. Taking a second hand onto it is an Interact action;
    letting go of one hand (Release) is free. w.grip = 2 while in two hands. */
-function twoHandDie(w){if(!w||w.cat==='unarmed')return '';const e=wLib(w);const t=((e&&e.tr)||[]).find(x=>/^two-hand-d\d+$/.test(x));if(t)return t.slice(9);
- const m=/two[- ]hand[- ]?(d\d+)/i.exec(w.traits||'');return m?m[1].toLowerCase():''}
-function gripRow(c,w,i){const d=twoHandDie(w);if(!d)return '';const two=w.grip===2;
- return `<div class="row" style="gap:6px;align-items:center"><div class="kinds" role="group" aria-label="Hold ${esc(w.name)} in" style="flex:none"><button class="pick sm" data-a="gripSet" data-i="${i}" data-v="1" aria-pressed="${!two}">1 hand</button><button class="pick sm" data-a="gripSet" data-i="${i}" data-v="2" aria-pressed="${two}">2 hands · ${d}</button></div><span class="mute" style="font-size:12px">${two?'Letting go of one hand is free':'Taking it in two hands is 1 action'}</span></div>`}
+function wTr(w){if(!w||w.cat==='unarmed')return [];const e=wLib(w),t=((e&&e.tr)||[]).slice();
+ for(const m of String(w.traits||'').toLowerCase().matchAll(/(two[- ]hand|deadly|fatal aim|fatal|versatile)[- ]?(d\d+|[psb])\b/g))t.push(m[1].replace(/[ ]/g,'-').replace('two-hand','two-hand')+'-'+m[2]);
+ return [...new Set(t)]}
+function trVal(w,re){const t=wTr(w).map(x=>re.exec(x)).find(Boolean);return t?t[1]:''}
+function twoHandDie(w){return trVal(w,/^two-hand-(d\d+)$/)}
+function fatalAim(w){return trVal(w,/^fatal-aim-(d\d+)$/)}
+const DT={b:'bludgeoning',p:'piercing',s:'slashing'};
+/* Versatile X: the Strike can deal type X instead. w.vers = 1 while using it. */
+function versOf(w){const v=trVal(w,/^versatile-([psb])$/);return v&&DT[v]?v:''}
+function gripRow(c,w,i){const d=twoHandDie(w),fa=fatalAim(w),v=versOf(w);let h='';
+ const gw=w.grip!==2&&c.combat.raised&&c.shield&&c.shield.on?'Your shield is raised, so one hand is on it.':'';
+ if(d||fa){const two=w.grip===2;h+=`<div class="kinds" role="group" aria-label="Hold ${esc(w.name)} in" style="flex:none"><button class="pick sm" data-a="gripSet" data-i="${i}" data-v="1" aria-pressed="${!two}">1 hand</button><button class="pick sm ${gw&&S.arm==='gripSet|'+i?'armed':''}" data-a="gripSet" data-i="${i}" data-id="${i}" data-v="2" aria-pressed="${two}" ${gw?'data-warn="1"':''}>2 hands · ${d||'fatal '+fa}</button></div>`;if(gw&&S.arm==='gripSet|'+i)h+=`<div class="warnline" style="flex-basis:100%">${esc(gw)} Tap again to do it anyway.</div>`}
+ if(v){const base=String(w.dtype||'').toLowerCase(),alt=DT[v];if(base!==alt){const on=!!w.vers,bn=base?cap(base):'Normal';
+  h+=`<div class="kinds" role="group" aria-label="Damage type of ${esc(w.name)}" style="flex:none"><button class="pick sm" data-a="versSet" data-i="${i}" data-v="0" aria-pressed="${!on}">${esc(bn)}</button><button class="pick sm" data-a="versSet" data-i="${i}" data-v="1" aria-pressed="${on}">${esc(cap(alt))}</button></div>`}}
+ if(!h)return '';
+ const note=(d||fa)?(w.grip===2?'Letting go of one hand is free':'Taking it in two hands is 1 action'):'';
+ return `<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">${h}${note?`<span class="mute" style="font-size:12px">${note}</span>`:''}</div>`}
+/* Deadly dX: on a crit, one extra die (2 with greater striking, 3 with major). Fatal dX: on a crit every damage die becomes dX, plus one more dX. */
+function critText(w0,w,nd,die,mod,extra,dt){const fa=w0.grip===2?fatalAim(w0):'',fat=trVal(w0,/^fatal-(d\d+)$/)||fa,dea=trVal(w0,/^deadly-(d\d+)$/);
+ if(!fat&&!dea)return '';const sd=num(w.striking);
+ const d=fat||die,inner=nd+d+mod+extra;let t='2×('+inner+')';
+ if(fat)t+=' + 1'+fat+' fatal';
+ if(dea)t+=' + '+(sd>=3?3:sd>=2?2:1)+dea+' deadly';
+ return t+(dt?' '+dt:'')}
 function gunRow(c,w,i){const g=gunOf(w);if(!g)return '';const melee=!!g.mu&&w.mode==='melee',nl=needsLoad(g);let h='';
  if(g.mu)h+=`<div class="row" style="gap:6px;align-items:center"><div class="kinds" role="group" aria-label="Use ${esc(w.name)} as" style="flex:none"><button class="pick sm" data-a="gunMode" data-i="${i}" data-v="ranged" aria-pressed="${!melee}">Gun</button><button class="pick sm" data-a="gunMode" data-i="${i}" data-v="melee" aria-pressed="${melee}">Melee</button></div><span class="mute" style="font-size:12px">Switching is 1 action</span></div>`;
  let st='',loaded=0;
@@ -1295,6 +1316,8 @@ const mcol=m=>m.n<0?'var(--gold)':m.n>0?'var(--blue)':'var(--ink)';
 function vPlay(c,s){
  const hp=c.hp??s.maxHP,sh=c.shield,cb=c.combat;
  const shBroken=sh.on&&sh.hp<=sh.bt,shDestroyed=sh.on&&sh.hp<=0;
+ // a shield needs a free hand: warn (two taps) when a weapon is held in two hands
+ const shW=sh.on&&!cb.raised&&!shBroken&&c.weapons.find(w=>w.grip===2&&(twoHandDie(w)||fatalAim(w))),shWhy=shW?'Both hands are on your '+shW.name+'. A shield needs a free hand.':'';
  let h=`<section class="card"><div class="row" style="gap:12px;align-items:stretch"><div style="flex:1;display:flex;flex-direction:column;gap:8px;justify-content:center">
   <div class="row" style="justify-content:space-between"><span class="lab">Hit points</span>${c.temp>0?`<span style="font-size:12px;font-weight:600;color:var(--blue)">+${c.temp} temp</span>`:''}</div>
   <div class="row" style="align-items:baseline;gap:6px"><span class="hpnum">${hp}</span><span class="mute" style="font-size:18px">/ ${s.maxHP}</span></div>
@@ -1302,7 +1325,7 @@ function vPlay(c,s){
  if(sh.on)h+=`<div class="shbox" style="${cb.raised&&!shBroken?'border-color:var(--gold)':''}"><span class="lab">Shield</span><div class="row" style="align-items:baseline;gap:4px"><b style="font-size:24px;line-height:1">${sh.hp}</b><span class="mute" style="font-size:14px">/ ${sh.max}</span></div><div class="bar" style="height:6px;background:var(--card)"><i style="width:${clamp(Math.round(sh.hp/sh.max*100),0,100)}%;background:${shBroken?'#F07167':'#8CC8F5'}"></i></div><span style="font-size:11px;color:${shBroken?'var(--red)':'var(--mute)'}">${shDestroyed?'Destroyed':shBroken?'Broken · no AC':'Hardness '+sh.hard+' · breaks at '+sh.bt}</span></div>`;
  h+=`</div><div class="row" style="align-items:stretch"><button class="dmg" data-a="dmg">Damage</button><label class="amt"><span style="font-size:10px;letter-spacing:.06em;text-transform:uppercase" class="mute">Amount</span><input type="number" inputmode="numeric" min="0" id="amt" value="${S.amount}" data-ui="amount" aria-label="Amount"></label><button class="heal" data-a="heal">Heal</button></div>
  <button class="btn line sm" data-a="temp">Set as temp HP</button>
- ${sh.on?`<div class="row">${shDestroyed?`<button class="btn sm line" style="flex:1.4" disabled>Shield destroyed</button>`:shBroken?`<button class="btn sm line" style="flex:1.4" disabled>Shield broken</button>`:!cb.raised?`<button class="btn sm" style="flex:1.4;border:1px solid #2F4A63;background:#17222E;color:var(--blue)" data-a="raise">Raise to block</button>`:cb.reaction?`<button class="btn sm line" style="flex:1.4" disabled>Reaction used</button>`:`<button class="btn sm" style="flex:1.4;border:1px solid var(--blue);background:#17222E;color:var(--blue)" data-a="block">Block: each takes ${Math.max(0,S.amount-sh.hard)}</button>`}<button class="btn line sm" style="flex:1" data-a="shHit">Hit shield</button><button class="btn line sm" data-a="shRepair">Repair</button></div>`:''}</section>`;
+ ${sh.on?`<div class="row">${shDestroyed?`<button class="btn sm line" style="flex:1.4" disabled>Shield destroyed</button>`:shBroken?`<button class="btn sm line" style="flex:1.4" disabled>Shield broken</button>`:!cb.raised?`<button class="btn sm ${shWhy&&S.arm==='raise|box'?'armed':''}" style="flex:1.4;border:1px solid #2F4A63;background:#17222E;color:var(--blue)" data-a="raise" data-id="box" ${shWhy?'data-warn="1"':''}>${shWhy&&S.arm==='raise|box'?'Raise anyway':'Raise to block'}</button>`:cb.reaction?`<button class="btn sm line" style="flex:1.4" disabled>Reaction used</button>`:`<button class="btn sm" style="flex:1.4;border:1px solid var(--blue);background:#17222E;color:var(--blue)" data-a="block">Block: each takes ${Math.max(0,S.amount-sh.hard)}</button>`}<button class="btn line sm" style="flex:1" data-a="shHit">Hit shield</button><button class="btn line sm" data-a="shRepair">Repair</button></div>${shWhy&&S.arm==='raise|box'?`<div class="warnline">${esc(shWhy)} Tap again to raise it anyway.</div>`:''}`:''}</section>`;
  // actions
  const n=s.actions;const used=cb.used;
  h+=`<section class="card"><div class="row" style="justify-content:space-between"><span class="lab">Actions this turn</span><div class="row"><button class="btn line sm" data-a="endFight">End fight</button><button class="btn gold sm" data-a="next">Next turn</button></div></div><div class="row">`;
@@ -1312,12 +1335,13 @@ function vPlay(c,s){
  // defenses
  const D=[['AC',s.ac,false],['Fort',s.fort,true],['Ref',s.ref,true],['Will',s.will,true],['Perc',s.per,true]];
  h+=`<section class="defs">${D.map(([k,x,sgn])=>{const col=mcol(x.m);return `<div class="def"><span style="font-size:11px;font-weight:600" class="mute">${k}</span><b style="color:${col}">${sgn?sg(x.v):x.v}</b><small style="color:${col}">${esc(modNote(x.m))}</small></div>`}).join('')}</section>`;
- if(sh.on)h+=`<button class="btn" style="border:1px solid ${cb.raised?'var(--gold)':'var(--line)'};background:${cb.raised?'var(--gold-bg)':'var(--card)'}" data-a="raise" ${shBroken?'disabled':''}>${shBroken?'Shield is broken':cb.raised?'Shield raised · +'+sh.ac+' AC until your next turn':'Raise Shield (+'+sh.ac+' AC)'}</button>`;
+
+ if(sh.on)h+=`<button class="btn ${S.arm==='raise|'&&shWhy?'armed':''}" style="border:1px solid ${cb.raised?'var(--gold)':'var(--line)'};background:${cb.raised?'var(--gold-bg)':'var(--card)'}" data-a="raise" ${shBroken?'disabled':''} ${shWhy?'data-warn="1"':''}>${shBroken?'Shield is broken':cb.raised?'Shield raised · +'+sh.ac+' AC until your next turn':'Raise Shield (+'+sh.ac+' AC)'+(S.arm==='raise|'&&shWhy?' anyway':'')}</button>${shWhy&&S.arm==='raise|'?`<div class="warnline">${esc(shWhy)} Tap again to raise it anyway.</div>`:''}`;
  // conditions + effects
  h+=`<section class="card"><span class="lab">Conditions and effects</span>`;
  if(c.favs.length)h+=`<div class="favs" aria-label="Favourites">${c.favs.map((f,i)=>`<button class="fav ${f.t==='c'?'':'fe'}" data-a="fav" data-i="${i}">${esc(favLabel(f))}</button>`).join('')}</div>`;
  if(!c.conds.length&&!s.cm._autoEnc&&!c.effects.length)h+=`<div class="mute">Nothing active. Tap a favourite or add one below.</div>`;
- c.conds.forEach((x,i)=>{const d=CONDS[x.k]||{};h+=`<div class="cond"><button style="flex:1;text-align:left" data-a="info" data-k="${esc(x.k)}"><div style="font-weight:700;color:var(--purple)">${esc(cap(x.k))}${d.v?' '+x.v:''}</div><div style="font-size:12px;color:#B7AED0">${esc(short(x.k,x.v))}</div></button>${d.v?`<button class="sq" data-a="cdn" data-i="${i}" aria-label="Lower ${esc(x.k)}">−</button><button class="sq" data-a="cup" data-i="${i}" aria-label="Raise ${esc(x.k)}">+</button>`:`<button class="sq" data-a="crm" data-i="${i}" aria-label="Remove ${esc(x.k)}">${ICON.x}</button>`}</div>`});
+ c.conds.forEach((x,i)=>{const d=CONDS[x.k]||{},pd=x.k==='persistent damage'&&x.amt;h+=`<div class="cond"><button style="flex:1;text-align:left" data-a="info" data-k="${esc(x.k)}"><div style="font-weight:700;color:var(--purple)">${pd?esc('Persistent '+(x.dt?x.dt+' ':'')+'damage · '+x.amt):esc(cap(x.k))+(d.v?' '+x.v:'')}</div><div style="font-size:12px;color:#B7AED0">${pd?'At the end of your turn: take it, then a DC 15 flat check to end it':esc(short(x.k,x.v))}</div></button>${d.v?`<button class="sq" data-a="cdn" data-i="${i}" aria-label="Lower ${esc(x.k)}">−</button><button class="sq" data-a="cup" data-i="${i}" aria-label="Raise ${esc(x.k)}">+</button>`:`<button class="sq" data-a="crm" data-i="${i}" aria-label="Remove ${esc(x.k)}">${ICON.x}</button>`}</div>`});
  if(s.cm._autoEnc)h+=`<div class="cond"><div style="flex:1"><div style="font-weight:700;color:var(--purple)">Encumbered</div><div style="font-size:12px;color:#B7AED0">From carrying ${s.bulk.whole} Bulk (limit ${s.bulk.limit}). Clumsy 1, −10 ft Speed.</div></div></div>`;
  c.effects.forEach((e,i)=>{h+=`<div class="eff"><div style="flex:1"><div style="font-weight:700;color:var(--blue)">${esc(e.name)}</div><div style="font-size:12px;color:#A9C3D9">${esc(effSummary(e))}</div><div style="font-size:12px;color:var(--mute)">${esc(durText(e))}</div></div>${e.until==='rounds'?`<button class="sq" data-a="eMore" data-i="${i}" aria-label="One more round of ${esc(e.name)}">+1</button>`:''}<button class="sq" data-a="eRm" data-i="${i}" aria-label="Remove ${esc(e.name)}">${ICON.x}</button></div>`});
  h+=`<div class="row"><button class="btn dash" style="flex:1" data-a="addCond">+ Condition</button><button class="btn dash" style="flex:1;color:var(--blue);border-color:#2F4A63" data-a="addEff">+ Effect</button></div></section>`;
@@ -1326,7 +1350,7 @@ function vPlay(c,s){
  if(isGunslinger(c))h+=vGunslinger(c);
  h+=`<section class="card"><span class="lab">Strikes</span>`;
  if(!s.strikes.length)h+=`<div class="mute">No weapons yet. Add them under Edit.</div>`;
- s.strikes.forEach((st,wi)=>{const col=mcol(st.mod);h+=`<div style="display:flex;flex-direction:column;gap:8px"><div class="row" style="justify-content:space-between;align-items:baseline"><b style="font-size:16px">${esc(st.w.name)}</b><span style="font-size:13px;text-align:right;color:${st.dmod.n?mcol(st.dmod):'var(--mute)'}">${esc(st.dmg)}</span></div><div class="atk">${st.a.map((v,i)=>`<div><b style="color:${col}">${sg(v)}</b><span>${['1st attack','2nd','3rd'][i]}</span></div>`).join('')}</div>${(()=>{const why=[...new Set([...st.mod.why,...st.dmod.why])];const t=[st.w.agile?'Agile':'',st.w.traits,why.length?'Includes '+why.join(', '):''].filter(Boolean).join(' · ');return t?`<div class="mute" style="font-size:12px">${esc(t)}</div>`:''})()}${gripRow(c,c.weapons[wi],wi)}${gunRow(c,c.weapons[wi],wi)}</div>`});
+ s.strikes.forEach((st,wi)=>{const col=mcol(st.mod);h+=`<div style="display:flex;flex-direction:column;gap:8px"><div class="row" style="justify-content:space-between;align-items:baseline"><b style="font-size:16px">${esc(st.w.name)}</b><span style="font-size:13px;text-align:right;color:${st.dmod.n?mcol(st.dmod):'var(--mute)'}">${esc(st.dmg)}</span></div><div class="atk">${st.a.map((v,i)=>`<div><b style="color:${col}">${sg(v)}</b><span>${['1st attack','2nd','3rd'][i]}</span></div>`).join('')}</div>${(()=>{const why=[...new Set([...st.mod.why,...st.dmod.why])];const t=[st.w.agile?'Agile':'',st.w.traits,why.length?'Includes '+why.join(', '):''].filter(Boolean).join(' · ');return t?`<div class="mute" style="font-size:12px">${esc(t)}</div>`:''})()}${st.crit?`<div style="font-size:12px;color:var(--gold)">Crit: ${esc(st.crit)}</div>`:''}${gripRow(c,c.weapons[wi],wi)}${gunRow(c,c.weapons[wi],wi)}</div>`});
  h+=`</section>`;
  // pinned actions
  h+=vPlayActions(c,s);
@@ -1594,6 +1618,18 @@ function vOverlay(c){
   const q=S.ovq.trim().toLowerCase();const ks=Object.keys(CONDS).filter(k=>!q||k.includes(q));
   return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Add condition"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Add condition</h2><span class="mute" style="font-size:13px;flex:1;text-align:right;padding-right:8px">★ = favourite</span><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div><input class="in" id="ovq" data-ui="ovq" placeholder="Search" value="${esc(S.ovq)}" aria-label="Search conditions"><div id="ovlist" style="display:flex;flex-direction:column;gap:6px">${ovList(ks)}</div></div></div>`;
  }
+ if(S.ov==='persist'){const pk=S.pdType||'fire';
+  return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Add persistent damage"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Persistent damage</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
+  <label class="fld"><span>How much</span><input class="in" id="pdAmt" data-ui="pdAmt" placeholder="For example 1d6 or 5" value="${esc(S.pdAmt||'')}" autocomplete="off"></label>
+  <span class="lab">Type</span><div class="row" style="flex-wrap:wrap;gap:6px">${[...PD_TYPES,'other'].map(t=>`<button class="pick sm" data-a="pdType" data-v="${t}" aria-pressed="${pk===t}">${cap(t)}</button>`).join('')}</div>
+  <div class="mute" style="font-size:13px">At the end of each of your turns you take it, then roll a DC 15 flat check to end it. The app reminds you when you tap Next turn. A new one of the same type replaces the old one.</div>
+  <button class="btn gold" data-a="pdAdd">Add</button></div></div>`}
+ if(S.ov==='persistEnd'){const c=cur(),l=pdList(c);if(!l.length){S.ov=null;return ''}
+  return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Persistent damage"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">End of your turn</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
+  <div class="mute" style="font-size:14px">Take your persistent damage, then roll a DC 15 flat check for each. On 15 or higher it ends.</div>
+  ${l.map(({x,i})=>`<div class="item" style="align-items:center"><div style="flex:1"><b>${esc(x.amt||'?')}</b> <span class="mute">${esc(x.dt||'')} damage</span></div><button class="btn line sm" style="flex:none" data-a="pdEnd" data-i="${i}">Ended</button></div>`).join('')}
+  <div class="row" style="gap:8px;align-items:center"><input class="in" id="pdDmg" data-ui="pdDmg" type="number" inputmode="numeric" min="0" placeholder="Damage you rolled" value="${esc(S.pdDmg||'')}" style="flex:1"><button class="btn gold sm" style="flex:none" data-a="pdTake">Take damage</button></div>
+  <button class="btn line" data-a="closeOv">Still on · done</button></div></div>`}
  if(S.ov==='addEff'){
   let h=`<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Add effect"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Add effect</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div><div class="mute" style="font-size:13px">Buffs and other effects from spells, songs, items and feats. Bonuses of the same kind don't stack: the highest one counts.</div>`;
   for(const key in PRESETS){const p=PRESETS[key],v=S.effV[key]||1,d=S.effD[key]||p.dur;const fav=!!c.favs.find(f=>f.t==='p'&&f.key===key);
@@ -2156,6 +2192,11 @@ function setHP(c,s,newHP){
  if(c.hp<=0&&!has('dying')){const w=has('wounded');c.conds.push({k:'dying',v:1+(w?w.v:0)});toast('Down! Dying '+(1+(w?w.v:0)))}
  if(c.hp>0&&wasZero){const d=has('dying');if(d){c.conds=c.conds.filter(x=>x.k!=='dying'&&x.k!=='unconscious');const w=has('wounded');if(w)w.v++;else c.conds.push({k:'wounded',v:1});toast('Back up. Wounded '+(has('wounded').v))}}
 }
+/* Persistent damage: each one is its own condition {k:'persistent damage',amt:'1d6',dt:'fire'}. At the end of your turn
+   (Next turn) a pop-up reminds you to take each and roll the DC 15 flat check. */
+const PD_TYPES=['fire','bleed','acid','poison','electricity','cold','mental','sonic','spirit','void','vitality','force'];
+function pdOpen(){S.ov='persist';S.pdAmt='';S.pdType='fire'}
+function pdList(c){return c.conds.map((x,i)=>({x,i})).filter(o=>o.x.k==='persistent damage')}
 function takeDamage(c,s,amt){let a=amt;const t=Math.min(c.temp,a);c.temp-=t;a-=t;setHP(c,s,(c.hp??s.maxHP)-a)}
 const A={
  open(e){const oc=S.chars[e.dataset.id];if(oc&&oc.draft){S.cur=e.dataset.id;S.view='create';S.crq='';return}if(S.cur!==e.dataset.id)S.stab='skills';S.cur=e.dataset.id;S.view='char';S.tab='play';S.open={};S.addOpen=null;scrollTo(0,0)},
@@ -2192,7 +2233,14 @@ const A={
  reaction(){const c=cur();c.combat.reaction=!c.combat.reaction;save(c)},
  next(){const c=cur();const f=c.conds.find(x=>x.k==='frightened');if(f){f.v--;if(f.v<=0)c.conds=c.conds.filter(x=>x!==f)}
   const gone=[];c.effects=c.effects.filter(e=>{if(e.until!=='rounds')return true;e.left--;if(e.left<=0){gone.push(e.name);return false}return true});
-  c.combat={round:c.combat.round+1,used:[],reaction:false,raised:false};save(c);toast('Round '+c.combat.round+(gone.length?' · ended: '+gone.join(', '):''))},
+  c.combat={round:c.combat.round+1,used:[],reaction:false,raised:false};save(c);toast('Round '+c.combat.round+(gone.length?' · ended: '+gone.join(', '):''));
+  if(pdList(c).length){S.ov='persistEnd';S.pdDmg=''}},
+ pdType(e){S.pdType=e.dataset.v},
+ pdAdd(){const c=cur(),amt=String(($('#pdAmt')||{}).value||S.pdAmt||'').trim();if(!amt){toast('Type how much, for example 1d6');return 'keep'}
+  const dt=S.pdType==='other'?'':S.pdType,ex=c.conds.find(x=>x.k==='persistent damage'&&(x.dt||'')===dt);
+  if(ex){ex.amt=amt;ex.v=1}else c.conds.push({k:'persistent damage',v:1,amt,dt});S.ov=null;save(c);toast('Persistent '+(dt?dt+' ':'')+'damage '+amt+(ex?' (replaces the old one)':' added'))},
+ pdTake(){const c=cur(),s=stats(c),n=Math.max(0,num(($('#pdDmg')||{}).value||S.pdDmg));if(!n){toast('Type the damage you rolled');return 'keep'}takeDamage(c,s,n);S.pdDmg='';save(c);toast('Took '+n+' persistent damage')},
+ pdEnd(e){const c=cur(),x=c.conds[num(e.dataset.i)];if(!x||x.k!=='persistent damage')return;c.conds.splice(num(e.dataset.i),1);save(c);toast('Persistent '+(x.dt?x.dt+' ':'')+'damage ended');if(!pdList(c).length)S.ov=null},
  endFight(){const c=cur();c.combat={round:1,used:[],reaction:false,raised:false};c.conds=c.conds.filter(x=>!['frightened','off-guard','prone','grabbed','restrained','quickened','slowed','stunned','persistent damage'].includes(x.k));c.effects=c.effects.filter(e=>e.until==='manual');save(c);toast('Fight over')},
  addCond(){S.ov='addCond';S.ovq=''},
  addEff(){S.ov='addEff';S.ceOpen=false},
@@ -2202,6 +2250,7 @@ const A={
  starCond(e){const c=cur(),k=e.dataset.k;const i=c.favs.findIndex(f=>f.t==='c'&&f.k===k);if(i>=0)c.favs.splice(i,1);else c.favs.push({t:'c',k});save(c)},
  unfav(e){const c=cur();c.favs.splice(num(e.dataset.i),1);save(c)},
  fav(e){const c=cur(),f=c.favs[num(e.dataset.i)];if(!f)return;
+  if(f.t==='c'&&f.k==='persistent damage'){pdOpen();return}
   if(f.t==='c'){const ex=c.conds.find(x=>x.k===f.k);if(ex){if(CONDS[f.k].v)ex.v++}else c.conds.push({k:f.k,v:1});toast(cap(f.k)+(ex&&CONDS[f.k].v?' '+ex.v:'')+' added')}
   else if(f.t==='p'){addEffect(c,makeEff(f.key,f.v,f.dur));toast(favLabel(f)+' added')}
   else{addEffect(c,{id:uid(),key:'x:'+f.e.name,name:f.e.name,mods:clone(f.e.mods),note:'',...durOf(f.e.dur)});toast(f.e.name+' added')}
@@ -2216,7 +2265,7 @@ const A={
  eMore(e){const c=cur(),x=c.effects[num(e.dataset.i)];if(x){x.left++;save(c)}},
  closeOv(){S.ov=null},
  info(e){S.ov={info:e.dataset.k}},
- applyCond(e){const c=cur(),k=e.dataset.k;if(!CONDS[k])return;const ex=c.conds.find(x=>x.k===k);if(ex){if(CONDS[k].v)ex.v++}else c.conds.push({k,v:1});save(c);S.ov=null;toast(cap(k)+' added')},
+ applyCond(e){const c=cur(),k=e.dataset.k;if(!CONDS[k])return;if(k==='persistent damage'){pdOpen();return}const ex=c.conds.find(x=>x.k===k);if(ex){if(CONDS[k].v)ex.v++}else c.conds.push({k,v:1});save(c);S.ov=null;toast(cap(k)+' added')},
  cup(e){const c=cur(),x=c.conds[num(e.dataset.i)];if(x){x.v++;save(c)}},
  cdn(e){const c=cur(),i=num(e.dataset.i),x=c.conds[i];if(x){x.v--;if(x.v<=0)c.conds.splice(i,1);save(c)}},
  crm(e){const c=cur();c.conds.splice(num(e.dataset.i),1);save(c)},
@@ -2316,7 +2365,8 @@ const A={
   if(x.a==='r'){const again=cb.reaction;cb.reaction=true;save(c);return toast(x.n+': reaction used'+(again?' (again this round)':''))}
   const n=ACOST[x.a]||0,left=actionsLeft(c);spendUpTo(c,n);save(c);toast(x.n+': '+plural(n,'action')+' used'+(left<n?' ('+left+' were left)':''))},
  gripSet(e){const c=cur(),w=c.weapons[num(e.dataset.i)];if(!w)return;const two=e.dataset.v==='2';if((w.grip===2)===two)return;
-  w.grip=two?2:1;const t=two?softSpend(c,1):' (free)';save(c);toast(w.name+(two?' in two hands: '+twoHandDie(w)+' damage':' in one hand: '+(w.die||'d6')+' damage')+t)},
+  w.grip=two?2:1;const t=two?softSpend(c,1):' (free)';save(c);const d=twoHandDie(w);toast(w.name+(two?' in two hands'+(d?': '+d+' damage':': fatal '+fatalAim(w)):' in one hand'+(d?': '+(w.die||'d6')+' damage':''))+t)},
+ versSet(e){const c=cur(),w=c.weapons[num(e.dataset.i)];if(!w)return;w.vers=e.dataset.v==='1'?1:0;save(c);toast(w.name+': '+(w.vers?DT[versOf(w)]:(w.dtype||'normal'))+' damage')},
  gunMode(e){const c=cur(),w=c.weapons[num(e.dataset.i)];if(!w)return;const to=e.dataset.v==='melee'?'melee':'ranged';if((w.mode==='melee'?'melee':'ranged')===to)return;w.mode=to;const t=softSpend(c,1);save(c);toast('Switched '+w.name+' to '+(to==='melee'?'melee':'gun')+t)},
  gunShoot(e){const c=cur(),w=c.weapons[num(e.dataset.i)],g=gunOf(w);if(!g)return;
   if(needsLoad(g)){const L=loadArr(w,g),k=L.findIndex(x=>x!==null);if(k<0)return toast('Empty: reload first');const what=L[k];L[k]=null;const left=L.filter(x=>x!==null).length;const t=softSpend(c,1);save(c);
@@ -2506,6 +2556,8 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('input',e=>{
  const t=e.target;
+ if(t.dataset.ui==='pdAmt')S.pdAmt=t.value;
+ if(t.dataset.ui==='pdDmg')S.pdDmg=t.value;
  if(t.dataset.ui==='amount'){S.amount=Math.max(0,num(t.value));const b=document.querySelector('[data-a="block"]');if(b){const c=cur();b.textContent='Block: each takes '+Math.max(0,S.amount-c.shield.hard)}}
  if(t.dataset.ui==='rq'){if(!GC.rq&&t.value.trim()){GC.rq=1;gcSend('rules-search','Rules search',true)}S.rq=t.value;const l=$('#rlist');if(l)l.innerHTML=libResults(cur())}
  if(t.dataset.ui==='pq'){S.pq=t.value;const c=cur(),l=$('#pqlist'),X=c&&pickCtx(c);if(l&&X)l.innerHTML=pickRows(X.base,featCands(X.base,S.ov.pick,X.to,S.pq),S.ov.pick)}
