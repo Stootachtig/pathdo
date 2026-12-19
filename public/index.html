@@ -78,6 +78,8 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}
 .remind{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;border:1px solid var(--gold);background:var(--gold-bg)}
 .mitem{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:14px;border:1px solid var(--line);background:var(--card2)}
 .mitem.gone{opacity:.6}
+.armed{border:1px solid var(--red)!important;background:rgba(220,80,70,.14)!important;color:var(--red)!important}
+.warnline{font-size:13px;color:var(--red);line-height:1.35}
 .sprow{display:flex;gap:8px;align-items:center;padding-top:6px;border-top:1px solid var(--line)}
 .tag.warn{color:var(--gold);background:var(--gold-bg)}
 .itrules{max-height:36vh;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;background:var(--card2)}
@@ -935,9 +937,13 @@ function isActPinned(c,id){return (c.pinAct||[]).some(x=>x.id===id)}
 function actGroup(e){return (e.tr||[]).some(t=>t==='exploration'||t==='downtime')?'out':'in'}
 function actSkill(c,s,e){const m=SKILLRE.exec(e.d||'');if(!m)return null;const sk=s.skills.find(x=>x.k===m[1].toLowerCase());return sk?{name:m[1],v:sk.v}:null}
 const ACOST={'1':1,'2':2,'3':3};
+/* a button that does something the rules usually don't allow (no actions left, reaction used…): warn, don't refuse */
+function warnBtn(a,id,label,why,cls,extra){const arm=!!why&&S.arm===a+'|'+id;
+ return `<button class="btn ${why?'line':cls||'gold'} sm ${arm?'armed':''}" style="flex:none" data-a="${a}" data-id="${esc(id)}" ${why?'data-warn="1"':''} ${extra||''}>${arm?label+' anyway':label}</button>`}
+function warnLine(a,id,why){return why&&S.arm===a+'|'+id?`<div class="warnline" style="flex-basis:100%">${esc(why)} Tap again to do it anyway.</div>`:''}
 function actRow(c,s,x,i){const e=LIB.byId[x.id];if(!e)return '';const sk=actSkill(c,s,e),cost=ACOST[e.a],re=e.a==='r';
- return `<div class="item" style="align-items:center"><button style="flex:1;text-align:left;min-height:44px;min-width:0" data-a="libOpen" data-id="${e.i}"><div class="row" style="gap:6px;align-items:baseline;flex-wrap:wrap"><b>${esc(e.n)}</b>${ACTXT[e.a]?`<span style="color:var(--gold);font-size:12px">${ACTXT[e.a]}</span>`:''}${sk?`<span style="font-size:13px">${esc(sk.name)} <b>${sg(sk.v)}</b></span>`:''}</div><div class="mute" style="font-size:12px">${esc(plain(e.d,90))}</div></button>
- <button class="pin" data-a="actMove" data-i="${i}" aria-label="Move to ${x.grp==='out'?'In combat':'Out of combat'}" title="Move to ${x.grp==='out'?'In combat':'Out of combat'}" style="font-size:15px">⇅</button>${x.grp==='in'&&(cost||re)?`<button class="btn gold sm" style="flex:none" data-a="actUse" data-id="${e.i}">Use</button>`:''}</div>`}
+ return `<div class="item" style="align-items:center;flex-wrap:wrap"><button style="flex:1;text-align:left;min-height:44px;min-width:0" data-a="libOpen" data-id="${e.i}"><div class="row" style="gap:6px;align-items:baseline;flex-wrap:wrap"><b>${esc(e.n)}</b>${ACTXT[e.a]?`<span style="color:var(--gold);font-size:12px">${ACTXT[e.a]}</span>`:''}${sk?`<span style="font-size:13px">${esc(sk.name)} <b>${sg(sk.v)}</b></span>`:''}</div><div class="mute" style="font-size:12px">${esc(plain(e.d,90))}</div></button>
+ <button class="pin" data-a="actMove" data-i="${i}" aria-label="Move to ${x.grp==='out'?'In combat':'Out of combat'}" title="Move to ${x.grp==='out'?'In combat':'Out of combat'}" style="font-size:15px">⇅</button>${x.grp==='in'&&(cost||re)?(()=>{const left=actionsLeft(c),why=re?(c.combat.reaction?'You already used your reaction this round.':''):cost>left?'It costs '+plural(cost,'action')+' and you have '+left+' left this turn.':'';return warnBtn('actUse',e.i,'Use',why)+warnLine('actUse',e.i,why)})():''}</div>`}
 function vPlayActions(c,s){const L=(c.pinAct||[]).map((x,i)=>[x,i]).filter(([x])=>LIB.ready?LIB.byId[x.id]:true),open=actOpen(c);
  const names=L.map(([x])=>LIB.ready&&LIB.byId[x.id]?LIB.byId[x.id].n:'').filter(Boolean);
  let h=`<section class="card" style="padding:0;gap:0"><button class="sechead" style="padding:14px 16px;gap:10px" data-a="actFold" aria-expanded="${open}">${chev(open)}<span class="lab" style="white-space:nowrap;flex:none">Pinned actions</span><span class="mute" style="flex:1;min-width:0;text-align:right;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(names.length?names.join(', '):'none yet')}</span></button>`;
@@ -987,6 +993,9 @@ function ikonDmg(c,w){const ik=sparkIkon(c),fx=ik&&IKON_FX[ik.n];if(!fx||!fx.dmg
 function sparkFree(c){const cb=c.combat;return cb.round===1&&!cb.used.some(Boolean)&&!cb.freeShift}
 function imbuedInto(c,id){return ((c.ikon||{})[id]||{}).into||''}
 const COSTN={'◆':1,'◆◆':2,'◆◆◆':3};
+function actionsLeft(c){const cb=c.combat,s=stats(c);let n=0;for(let i=0;i<s.actions;i++)if(!cb.used[i])n++;return n}
+/* spend what's left when a player does it anyway (two taps) */
+function spendUpTo(c,n){const cb=c.combat,s=stats(c);for(let i=0;i<s.actions&&n>0;i++)if(!cb.used[i]){cb.used[i]=true;n--}}
 function spendActions(c,n){const cb=c.combat,s=stats(c),free=[];for(let i=0;i<s.actions;i++)if(!cb.used[i])free.push(i);if(free.length<n)return false;free.slice(0,n).forEach(i=>cb.used[i]=true);return true}
 function vSpark(c,s){const {base,imbued}=ikonsOf(c),act=sparkIkon(c),L=c.level;
  let h=`<section class="card" style="gap:10px"><div class="row" style="justify-content:space-between;gap:8px"><span class="lab">Divine spark</span><span class="chip" style="background:var(--gold-bg);color:var(--gold)">✦ ${act?'In '+esc(act.n):'In you'}</span></div>`;
@@ -994,23 +1003,25 @@ function vSpark(c,s){const {base,imbued}=ikonsOf(c),act=sparkIkon(c),L=c.level;
  if(base.length<3)h+=`<div class="row" style="justify-content:space-between;gap:8px"><span class="mute" style="font-size:14px">${base.length?'You have '+base.length+' of 3 ikons.':'Choose your three ikons.'}</span><button class="btn line sm" data-a="ikonPick">+ Add an ikon</button></div>`;
  const firstFree=sparkFree(c);
  for(const e of base){const on=act&&act.i===e.i,kind=ikonKind(e),P=ikonParts(e),fx=IKON_FX[e.n],mine=imbued.filter(x=>imbuedInto(c,x.i)===e.i),link=((c.ikon||{})[e.i]||{}).w;
-  h+=`<div class="ikon ${on?'on':''}"><div class="row" style="justify-content:space-between;gap:8px;align-items:flex-start"><button style="text-align:left;flex:1;min-width:0" data-a="libOpen" data-id="${e.i}"><b style="font-size:16px">${on?'✦ ':''}${esc(e.n)}</b> <span class="mute" style="font-size:12px">${kind} ikon</span></button>${on?`<button class="btn line sm" style="flex:none" data-a="sparkShift" data-id="">Pull into you</button>`:`<button class="btn gold sm" style="flex:none" data-a="sparkShift" data-id="${e.i}">${firstFree?'Shift here (free)':'Shift here ◆'}</button>`}</div>`;
+  h+=`<div class="ikon ${on?'on':''}"><div class="row" style="justify-content:space-between;gap:8px;align-items:flex-start"><button style="text-align:left;flex:1;min-width:0" data-a="libOpen" data-id="${e.i}"><b style="font-size:16px">${on?'✦ ':''}${esc(e.n)}</b> <span class="mute" style="font-size:12px">${kind} ikon</span></button>${on?`<button class="btn line sm" style="flex:none" data-a="sparkShift" data-id="">Pull into you</button>`:(()=>{const why=!firstFree&&actionsLeft(c)<1?'You have no actions left this turn.':'';return warnBtn('sparkShift',e.i,firstFree?'Shift here (free)':'Shift here ◆',why)})()}</div>${warnLine('sparkShift',e.i,!firstFree&&actionsLeft(c)<1?'You have no actions left this turn.':'')}`;
   if(kind==='weapon'&&fx&&fx.dmg){const ws=c.weapons.map(w=>w.name);h+=`<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center"><span class="mute" style="font-size:13px">Strike:</span>${ws.length?ws.map(n=>`<button class="pick sm" data-a="ikonWeapon" data-id="${e.i}" data-w="${esc(n)}" aria-pressed="${link===n}">${esc(n)}</button>`).join(''):'<span class="mute" style="font-size:13px">add the weapon under Edit › Weapons</span>'}</div>`}
   if(on){const bits=[];if(fx&&fx.mods)bits.push(...fx.mods.map(m=>'+'+m.amt+' status bonus to '+(m.tg[0]==='atk'?'attack rolls':m.tg[0]==='ac'?'AC':m.tg[0]==='per'?'Perception':m.tg[0]==='will'?'Will saves':'Fortitude saves')));if(fx&&fx.speed)bits.push('+'+fx.speed+' feet Speed');
    if(fx&&fx.dmg)bits.push(link?esc(link)+' Strikes: +'+fx.dmg[0]+' '+fx.dmg[1]+' per weapon die':'pick the Strike above to add the damage to it');if(fx&&fx.note)bits.push(fx.note(L));
    h+=`<div style="display:flex;flex-direction:column;gap:6px;padding-top:6px;border-top:1px solid var(--line)"><span class="lab" style="color:var(--gold)">While the spark is here</span>${bits.length?`<div style="font-size:14px;color:var(--blue)">${bits.map(esc).join('<br>')}${fx&&(fx.mods||fx.speed||fx.dmg)?'<div class="mute" style="font-size:12px">Already in your numbers.</div>':''}</div>`:''}${P.im?`<div style="font-size:14px">${esc(P.im)}</div>`:''}${mine.map(x=>{const q=ikonParts(x);return q.im?`<div style="font-size:14px"><b>${esc(x.n)}:</b> ${esc(q.im)}</div>`:''}).join('')}`;
    const trs=[[e,P]].concat(mine.map(x=>[x,ikonParts(x)])).filter(([,q])=>q.tn);
-   for(const [x,q] of trs)h+=`<div class="item" style="align-items:center"><button style="flex:1;text-align:left;min-width:0" data-a="libOpen" data-id="${x.i}"><b>${esc(q.tn)}</b> <span style="color:var(--gold);font-size:12px">${esc(q.ta)}</span><div class="mute" style="font-size:12px">${esc(plain(q.tt,90))}</div></button><button class="btn gold sm" style="flex:none" data-a="transcend" data-id="${x.i}">Use</button></div>`;
+   const again=c.combat.transRound===c.combat.round,left=actionsLeft(c);
+   for(const [x,q] of trs){const short=(COSTN[q.ta]||0)>left,warn=again||short,arm=warn&&S.arm==='transcend|'+x.i;h+=`<div class="item" style="align-items:center;flex-wrap:wrap"><button style="flex:1;text-align:left;min-width:0" data-a="libOpen" data-id="${x.i}"><b>${esc(q.tn)}</b> <span style="color:var(--gold);font-size:12px">${esc(q.ta)}</span><div class="mute" style="font-size:12px">${esc(plain(q.tt,90))}</div></button><button class="btn ${warn?'line':'gold'} sm ${arm?'armed':''}" style="flex:none" data-a="transcend" data-id="${x.i}" ${warn?'data-warn="1"':''}>${arm?'Use anyway':'Use'}</button>${arm?`<div class="warnline" style="flex-basis:100%">${[again?'You already Sparked Transcendence this round; usually that\'s once per round.':'',short?'It costs '+plural(COSTN[q.ta],'action')+' and you have '+left+' left this turn.':''].filter(Boolean).join(' ')} Tap again to use it anyway.</div>`:''}</div>`}
    h+=`</div>`}
   else if(mine.length)h+=`<div class="mute" style="font-size:12px">Imbued: ${mine.map(x=>esc(x.n)).join(', ')}</div>`;
   h+=`</div>`}
  for(const x of imbued.filter(x=>!imbuedInto(c,x.i)))h+=`<div class="card" style="background:var(--card2);gap:6px"><div style="font-size:14px"><b>${esc(x.n)}</b>: which ikon is it imbued into?</div><div class="row" style="gap:6px;flex-wrap:wrap">${base.map(e=>`<button class="pick sm" data-a="ikonInto" data-id="${x.i}" data-into="${e.i}">${esc(e.n)}</button>`).join('')}</div></div>`;
  return h+'</section>'}
-function vSparkTo(c){const o=S.ov,L=ikonsOf(c).base.filter(k=>k.i!==o.from);
+function vSparkTo(c){const o=S.ov,B=ikonsOf(c).base,L=B.filter(k=>k.i===o.from).concat(B.filter(k=>k.i!==o.from));
  return `<div class="ov"><div class="ovb" data-stop="1" role="dialog" aria-label="Where does your spark go?"><h2 class="serif" style="font-size:22px">Where does your spark go?</h2>
  <div class="mute" style="font-size:14px">${esc(o.tn)} forces your spark out of that ikon. It comes to rest in another ikon of your choice, without an action.</div>
  ${L.map(e=>{const fx=IKON_FX[e.n],P=ikonParts(e),bits=[];if(fx&&fx.mods)bits.push(...fx.mods.map(m=>'+'+m.amt+' '+(m.tg[0]==='atk'?'attack':m.tg[0]==='ac'?'AC':m.tg[0]==='per'?'Perception':m.tg[0]==='will'?'Will':'Fortitude')));if(fx&&fx.speed)bits.push('+'+fx.speed+' ft Speed');if(fx&&fx.dmg)bits.push('+'+fx.dmg[0]+' '+fx.dmg[1]+' per weapon die');
-  return `<button class="item" style="text-align:left;align-items:center" data-a="sparkTo" data-id="${e.i}"><div style="flex:1;min-width:0"><b>✦ ${esc(e.n)}</b> <span class="mute" style="font-size:12px">${ikonKind(e)} ikon</span><div style="font-size:13px;color:var(--blue)">${esc(bits.join(' · '))}</div>${P.im?`<div class="mute" style="font-size:12px">${esc(plain(P.im,110))}</div>`:''}</div><span style="color:var(--gold);flex:none">Move ›</span></button>`}).join('')}</div></div>`}
+  const now=e.i===o.from,arm=now&&S.arm==='sparkTo|'+e.i;
+  return `<button class="item ${arm?'armed':''}" style="text-align:left;align-items:center;flex-wrap:wrap" data-a="sparkTo" data-id="${e.i}" ${now?'data-warn="1"':''}><div style="flex:1;min-width:0"><b>✦ ${esc(e.n)}</b> <span class="mute" style="font-size:12px">${ikonKind(e)} ikon</span>${now?' <span class="tag">Current ikon</span>':''}<div style="font-size:13px;color:var(--blue)">${esc(bits.join(' · '))}</div>${P.im?`<div class="mute" style="font-size:12px">${esc(plain(P.im,110))}</div>`:''}</div><span style="color:${arm?'var(--red)':'var(--gold)'};flex:none">${now?(arm?'Stay anyway':'Stay'):'Move ›'}</span>${arm?'<div class="warnline" style="flex-basis:100%">Transcendence usually forces the spark out of this ikon. Tap again to keep it here anyway.</div>':''}</button>`}).join('')}</div></div>`}
 function vIkonPick(c){const have=new Set(ikonsOf(c).base.map(e=>e.i));const L=LIB.all.filter(e=>e.k==='feature'&&(e.tr||[]).includes('ikon')&&!have.has(e.i)).sort((a,b)=>a.n.localeCompare(b.n));
  return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Add an ikon"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Add an ikon</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
  <div style="display:flex;flex-direction:column;gap:6px">${L.map(e=>{const u=(/\*\*Usage\*\*\s*([^\n]+)/.exec(e.d)||[])[1]||'';return `<button class="lrow" data-a="ikonAdd" data-id="${e.i}"><div style="flex:1;min-width:0"><div class="row" style="gap:6px;align-items:baseline"><b>${esc(e.n)}</b><span class="mute" style="font-size:12px">${ikonKind(e)} ikon</span></div><div class="snip">${esc(plain(u,110))}</div></div></button>`}).join('')}</div></div></div>`}
@@ -2126,22 +2137,18 @@ const A={
   scrollTo(0,0)},
  wake(){return wlSet(!WL.on)},
  sparkShift(e){const c=cur(),id=e.dataset.id,x=id&&LIB.byId[id];const free=!!id&&sparkFree(c);if(free)c.combat.freeShift=true;
-  if(id&&!free&&!spendActions(c,1))return toast('No actions left this turn to Shift Immanence');
+  if(id&&!free)spendUpTo(c,1);  // with none left the player tapped twice to do it anyway
   c.spark=id||'';save(c);toast(id?'Spark in '+x.n+(free?' (free, as you roll initiative)':''):'Spark back in you')},
  ikonWeapon(e){const c=cur();c.ikon=c.ikon||{};c.ikon[e.dataset.id]=Object.assign(c.ikon[e.dataset.id]||{},{w:e.dataset.w});save(c)},
  ikonInto(e){const c=cur();c.ikon=c.ikon||{};c.ikon[e.dataset.id]=Object.assign(c.ikon[e.dataset.id]||{},{into:e.dataset.into});save(c)},
  ikonPick(){S.ov={ikpick:1};loadLib()},
  ikonAdd(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x)return;c.feats.push({name:x.n,type:'Class feature',level:1,text:'',lib:x.i});save(c);toast(x.n+' added');if(ikonsOf(c).base.length>=3)S.ov=null},
  transcend(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x)return;const q=ikonParts(x),n=COSTN[q.ta]||0,cb=c.combat;
-  if(cb.transRound===cb.round)return toast('You can Spark Transcendence only once each round');
-  if(n&&!spendActions(c,n))return toast('Not enough actions left for '+q.tn);
+  if(n&&!spendActions(c,n))spendUpTo(c,n);  // not enough left: the player tapped twice to do it anyway
   cb.transRound=cb.round;
   // the spark is forced out of the ikon it was in and comes to rest in another ikon of your choice (no action)
-  const from=sparkIkon(c),to=ikonsOf(c).base.filter(k=>!from||k.i!==from.i);
-  if(to.length===1){c.spark=to[0].i;save(c);return toast(q.tn+'! Your spark moves to '+to[0].n+' (no action).')}
-  if(!to.length){c.spark='';save(c);return toast(q.tn+'! Add your other ikons so the spark has somewhere to go.')}
-  S.ov={sparkTo:1,from:from?from.i:'',tn:q.tn};save(c)},
- sparkTo(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x)return;c.spark=x.i;S.ov=null;save(c);toast('Your spark rests in '+x.n+' (no action)')},
+  const from=sparkIkon(c);S.ov={sparkTo:1,from:from?from.i:'',tn:q.tn};save(c)},
+ sparkTo(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x)return;const stay=c.spark===x.i;c.spark=x.i;S.ov=null;save(c);toast(stay?'Your spark stays in '+x.n:'Your spark rests in '+x.n+' (no action)')},
  actFold(){const c=cur();c.ui.actOpen=!actOpen(c);if(c.ui.actOpen)loadLib();save(c)},
  actPin(e){const c=cur(),id=e.dataset.id,x=LIB.byId[id];c.pinAct=c.pinAct||[];if(x&&!isActPinned(c,id))c.ui[actGroup(x)==='in'?'actIn':'actOut']=true;
   if(isActPinned(c,id)){c.pinAct=c.pinAct.filter(y=>y.id!==id);toast('Unpinned')}else{c.pinAct.push({id,grp:x?actGroup(x):'in'});c.ui.actOpen=true;toast('Pinned to Play: '+(x?x.n:'action'))}save(c)},
@@ -2150,10 +2157,8 @@ const A={
  actPick(){S.aq='';S.ov={apick:1};loadLib()},
  actPickAdd(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x)return;c.pinAct=c.pinAct||[];c.pinAct.push({id:x.i,grp:actGroup(x)});c.ui[actGroup(x)==='in'?'actIn':'actOut']=true;save(c);toast('Pinned: '+x.n);const l=$('#aqlist');if(l){l.innerHTML=actPickRows(c);return 'keep'}},
  actUse(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x)return;const cb=c.combat;
-  if(x.a==='r'){if(cb.reaction)return toast('Your reaction is already used this round');cb.reaction=true;save(c);return toast(x.n+': reaction used')}
-  const n=ACOST[x.a]||0,s=stats(c),free=[];for(let i=0;i<s.actions;i++)if(!cb.used[i])free.push(i);
-  if(free.length<n)return toast('Not enough actions left this turn ('+free.length+' of '+n+')');
-  free.slice(0,n).forEach(i=>cb.used[i]=true);save(c);toast(x.n+': '+n+' action'+(n>1?'s':'')+' used')},
+  if(x.a==='r'){const again=cb.reaction;cb.reaction=true;save(c);return toast(x.n+': reaction used'+(again?' (again this round)':''))}
+  const n=ACOST[x.a]||0,left=actionsLeft(c);spendUpTo(c,n);save(c);toast(x.n+': '+plural(n,'action')+' used'+(left<n?' ('+left+' were left)':''))},
  gunMode(e){const c=cur(),w=c.weapons[num(e.dataset.i)];if(!w)return;const to=e.dataset.v==='melee'?'melee':'ranged';if((w.mode==='melee'?'melee':'ranged')===to)return;w.mode=to;const t=softSpend(c,1);save(c);toast('Switched '+w.name+' to '+(to==='melee'?'melee':'gun')+t)},
  gunShoot(e){const c=cur(),w=c.weapons[num(e.dataset.i)],g=gunOf(w);if(!g)return;
   if(needsLoad(g)){const L=loadArr(w,g),k=L.findIndex(x=>x!==null);if(k<0)return toast('Empty: reload first');const what=L[k];L[k]=null;const left=L.filter(x=>x!==null).length;const t=softSpend(c,1);save(c);
@@ -2334,6 +2339,9 @@ document.addEventListener('click',e=>{
  if(t.dataset.a==='closeOv'&&e.target.closest('[data-stop]')&&!e.target.closest('button[data-a="closeOv"]'))return;
  const f=A[t.dataset.a];if(!f)return;
  e.preventDefault();
+ // a button with data-warn does something the rules usually don't allow: the first tap turns it red and says why, the second does it
+ if(t.dataset.warn){const k=t.dataset.a+'|'+(t.dataset.id||'');if(S.arm!==k){S.arm=k;render(true);return}}
+ S.arm=null;
  gcAct(t);
  const r=f(t);
  Promise.resolve(r).then(v=>{if(v!=='keep')render(true)});
