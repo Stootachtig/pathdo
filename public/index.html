@@ -1006,6 +1006,11 @@ function vSpark(c,s){const {base,imbued}=ikonsOf(c),act=sparkIkon(c),L=c.level;
   h+=`</div>`}
  for(const x of imbued.filter(x=>!imbuedInto(c,x.i)))h+=`<div class="card" style="background:var(--card2);gap:6px"><div style="font-size:14px"><b>${esc(x.n)}</b>: which ikon is it imbued into?</div><div class="row" style="gap:6px;flex-wrap:wrap">${base.map(e=>`<button class="pick sm" data-a="ikonInto" data-id="${x.i}" data-into="${e.i}">${esc(e.n)}</button>`).join('')}</div></div>`;
  return h+'</section>'}
+function vSparkTo(c){const o=S.ov,L=ikonsOf(c).base.filter(k=>k.i!==o.from);
+ return `<div class="ov"><div class="ovb" data-stop="1" role="dialog" aria-label="Where does your spark go?"><h2 class="serif" style="font-size:22px">Where does your spark go?</h2>
+ <div class="mute" style="font-size:14px">${esc(o.tn)} forces your spark out of that ikon. It comes to rest in another ikon of your choice, without an action.</div>
+ ${L.map(e=>{const fx=IKON_FX[e.n],P=ikonParts(e),bits=[];if(fx&&fx.mods)bits.push(...fx.mods.map(m=>'+'+m.amt+' '+(m.tg[0]==='atk'?'attack':m.tg[0]==='ac'?'AC':m.tg[0]==='per'?'Perception':m.tg[0]==='will'?'Will':'Fortitude')));if(fx&&fx.speed)bits.push('+'+fx.speed+' ft Speed');if(fx&&fx.dmg)bits.push('+'+fx.dmg[0]+' '+fx.dmg[1]+' per weapon die');
+  return `<button class="item" style="text-align:left;align-items:center" data-a="sparkTo" data-id="${e.i}"><div style="flex:1;min-width:0"><b>✦ ${esc(e.n)}</b> <span class="mute" style="font-size:12px">${ikonKind(e)} ikon</span><div style="font-size:13px;color:var(--blue)">${esc(bits.join(' · '))}</div>${P.im?`<div class="mute" style="font-size:12px">${esc(plain(P.im,110))}</div>`:''}</div><span style="color:var(--gold);flex:none">Move ›</span></button>`}).join('')}</div></div>`}
 function vIkonPick(c){const have=new Set(ikonsOf(c).base.map(e=>e.i));const L=LIB.all.filter(e=>e.k==='feature'&&(e.tr||[]).includes('ikon')&&!have.has(e.i)).sort((a,b)=>a.n.localeCompare(b.n));
  return `<div class="ov" data-a="closeOv"><div class="ovb" data-stop="1" role="dialog" aria-label="Add an ikon"><div class="row" style="justify-content:space-between"><h2 class="serif" style="font-size:22px">Add an ikon</h2><button class="btn line sm" data-a="closeOv" aria-label="Close">${ICON.x}</button></div>
  <div style="display:flex;flex-direction:column;gap:6px">${L.map(e=>{const u=(/\*\*Usage\*\*\s*([^\n]+)/.exec(e.d)||[])[1]||'';return `<button class="lrow" data-a="ikonAdd" data-id="${e.i}"><div style="flex:1;min-width:0"><div class="row" style="gap:6px;align-items:baseline"><b>${esc(e.n)}</b><span class="mute" style="font-size:12px">${ikonKind(e)} ikon</span></div><div class="snip">${esc(plain(u,110))}</div></div></button>`}).join('')}</div></div></div>`}
@@ -1421,6 +1426,7 @@ function vOverlay(c){
  if(S.ov==='settings')return vSettings(c);
  if(S.ov==='rest')return vRest(c);
  if(S.ov&&S.ov.cast)return vCast(c);
+ if(S.ov&&S.ov.sparkTo)return vSparkTo(c);
  if(S.ov&&S.ov.ammo!=null)return vAmmo(c);
  if(S.ov&&S.ov.staffPrep)return vStaffPrep(c);
  if(S.ov&&S.ov.ispell)return vItemSpell(c);
@@ -2126,9 +2132,16 @@ const A={
  ikonInto(e){const c=cur();c.ikon=c.ikon||{};c.ikon[e.dataset.id]=Object.assign(c.ikon[e.dataset.id]||{},{into:e.dataset.into});save(c)},
  ikonPick(){S.ov={ikpick:1};loadLib()},
  ikonAdd(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x)return;c.feats.push({name:x.n,type:'Class feature',level:1,text:'',lib:x.i});save(c);toast(x.n+' added');if(ikonsOf(c).base.length>=3)S.ov=null},
- transcend(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x)return;const q=ikonParts(x),n=COSTN[q.ta]||0;
+ transcend(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x)return;const q=ikonParts(x),n=COSTN[q.ta]||0,cb=c.combat;
+  if(cb.transRound===cb.round)return toast('You can Spark Transcendence only once each round');
   if(n&&!spendActions(c,n))return toast('Not enough actions left for '+q.tn);
-  c.spark='';save(c);toast(q.tn+'! Your spark returns to you. Shift Immanence to empower an ikon again.')},
+  cb.transRound=cb.round;
+  // the spark is forced out of the ikon it was in and comes to rest in another ikon of your choice (no action)
+  const from=sparkIkon(c),to=ikonsOf(c).base.filter(k=>!from||k.i!==from.i);
+  if(to.length===1){c.spark=to[0].i;save(c);return toast(q.tn+'! Your spark moves to '+to[0].n+' (no action).')}
+  if(!to.length){c.spark='';save(c);return toast(q.tn+'! Add your other ikons so the spark has somewhere to go.')}
+  S.ov={sparkTo:1,from:from?from.i:'',tn:q.tn};save(c)},
+ sparkTo(e){const c=cur(),x=LIB.byId[e.dataset.id];if(!x)return;c.spark=x.i;S.ov=null;save(c);toast('Your spark rests in '+x.n+' (no action)')},
  actFold(){const c=cur();c.ui.actOpen=!actOpen(c);if(c.ui.actOpen)loadLib();save(c)},
  actPin(e){const c=cur(),id=e.dataset.id,x=LIB.byId[id];c.pinAct=c.pinAct||[];if(x&&!isActPinned(c,id))c.ui[actGroup(x)==='in'?'actIn':'actOut']=true;
   if(isActPinned(c,id)){c.pinAct=c.pinAct.filter(y=>y.id!==id);toast('Unpinned')}else{c.pinAct.push({id,grp:x?actGroup(x):'in'});c.ui.actOpen=true;toast('Pinned to Play: '+(x?x.n:'action'))}save(c)},
