@@ -78,6 +78,7 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}
 .remind{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;border:1px solid var(--gold);background:var(--gold-bg)}
 .mitem{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:14px;border:1px solid var(--line);background:var(--card2)}
 .mitem.gone{opacity:.6}
+.errbar{position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top,0px) + 10px);z-index:9999;padding:12px 14px;border-radius:14px;border:1px solid var(--red);background:#2a1616;color:#ffd9d4;box-shadow:0 8px 30px rgba(0,0,0,.5)}
 .armed{border:1px solid var(--red)!important;background:rgba(220,80,70,.14)!important;color:var(--red)!important}
 .warnline{font-size:13px;color:var(--red);line-height:1.35}
 .sprow{display:flex;gap:8px;align-items:center;padding-top:6px;border-top:1px solid var(--line)}
@@ -658,7 +659,23 @@ const GC_EV={crDone:'new-character-guided',newQuick:'new-character-quick',doImpo
  libAddItem:'library-add-gear',libAddStrike:'library-add-strike',libAddSpell:'library-add-spell',libAddFeat:'library-add-feat',
  wake:'keep-screen-on',addFist:'add-fist-strike',setTog:t=>'setting-'+String(t.dataset.k||'').replace(/[A-Z]/g,m=>'-'+m.toLowerCase())};
 function gcAct(t){if(!gcOn())return;const k=GC_EV[t.dataset.a];if(!k)return;const n=typeof k==='function'?k(t):k;if(n)gcSend(n,n.charAt(0).toUpperCase()+n.slice(1).replace(/-/g,' '),true)}
-function render(force){
+/* ---------- errors: show them instead of freezing ----------
+   An error used to stop the app silently. Now a red bar says so, with "Copy details" (the error and the screen,
+   never character data) so it can be sent to whoever runs Path-Doer, plus Reload and Close. */
+const ERR={n:0};
+function errInfo(msg,stack){let ov='';try{ov=S.ov?(typeof S.ov==='object'?Object.keys(S.ov).join(','):String(S.ov)):''}catch(e){}
+ return ['Path-Doer '+String(S.build||'').slice(0,7),'screen: '+(S.view||'')+' '+(S.tab||'')+(S.stab&&S.tab==='sheet'?'/'+S.stab:'')+(ov?' pop-up: '+ov:''),'device: '+navigator.userAgent,'error: '+String(msg).slice(0,300),String(stack||'').split('\n').slice(0,8).join('\n')].join('\n')}
+function showErr(msg,stack){try{if(ERR.n>=5)return;ERR.n++;const info=errInfo(msg,stack);let d=document.getElementById('errbar');
+ if(!d){d=document.createElement('div');d.id='errbar';d.className='errbar';d.setAttribute('role','alert');document.body.appendChild(d)}
+ d.innerHTML=`<b>Something went wrong in the app.</b><div style="font-size:13px;opacity:.9">${esc(String(msg).slice(0,160))}</div><div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn line sm" data-e="copy">Copy details</button><button class="btn gold sm" data-e="reload">Reload</button><button class="btn line sm" data-e="close">Close</button></div>`;
+ d.onclick=ev=>{const b=ev.target.closest('[data-e]');if(!b)return;const k=b.dataset.e;
+  if(k==='copy'){const done=()=>toast('Copied: send it to whoever runs Path-Doer');try{navigator.clipboard.writeText(info).then(done,()=>prompt('Copy these details:',info))}catch(e){prompt('Copy these details:',info)}}
+  else if(k==='reload')location.reload();else{d.remove();ERR.n=0}};
+ gcSend('app-error','App error',true)}catch(e){}}
+window.addEventListener('error',e=>showErr(e.message||'Unknown error',e.error&&e.error.stack));
+window.addEventListener('unhandledrejection',e=>{const r=e.reason;showErr((r&&r.message)||String(r),r&&r.stack)});
+function render(force){try{renderNow(force)}catch(e){showErr(e.message,e.stack)}}
+function renderNow(force){
  if(!force&&busyField()){needRender=true;return}
  needRender=false;
  const c=S.chars[S.cur];
